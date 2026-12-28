@@ -23,9 +23,55 @@ Below BeaconGrid's tabs, a four-step **trust workflow** ribbon (select peer → 
 probe → test-call bridge → pin signed receipt) shows where the focused peer stands and jumps to
 each step.
 
-![BeaconGrid directory with a live Trust Passport for Fieldcraft Optical](docs_dev/screenshot-beacongrid.png)
+![BeaconGrid directory with the ecosystem strip and a live Trust Passport for Fieldcraft Optical](docs_dev/screenshot-beacongrid.png)
 
 ![Fieldcraft Optical, built with agentify-dom](docs_dev/screenshot-fieldcraft.png)
+
+## Ecosystem strip and live audit
+
+Above the directory list, a strip shows how many listed sites are CORS-reachable,
+peer-callable, blocked or invalid. Under it, **Most-declared actions** ranks the six action
+names that the most listed sites declare in their manifests (a site counts once per name).
+Each is a filter: click `get_desk_state` to list every site that declares exactly that
+action, and click it again to clear.
+
+**Audit Random Live Peer** picks one of the CORS-reachable sites in the snapshot at random,
+never the one already selected, and runs the live 11-check probe on it from the visitor's
+browser.
+
+## Playground templates
+
+The **agentify-dom** tab starts from one of three marked-up pages. Each generates the files
+`build_network.mjs` needs, runs its forms on the real library and shows 8 structural checks.
+The Node tests also run all three through the official builder, with 0 errors and 0 warnings.
+
+| Template | Actions | Shared with other sites |
+| --- | --- | --- |
+| Corner Bakery | `get_bakery_menu` (read), `preorder_cake` (irreversible) | nothing |
+| Dental Clinic | `get_open_slots` (read), `book_cleaning` (irreversible) | nothing |
+| Export Freight Desk | `quote_freight_rate` (read), `book_shipment` (irreversible) | the rate quote, in a generated `bridge/bridge-actions.js` with `callerOrigins: ["*"]` |
+
+![agentify-dom playground with the Export Freight Desk template and its generated bridge](docs_dev/screenshot-playground.png)
+
+## Claim check: download and print
+
+Once a reservation is confirmed, Fieldcraft's claim check has two buttons.
+
+- **Download Receipt (.json)** saves `fieldcraft-receipt-<code>.json`: a readable summary,
+  the visitor's name, email and notes, and the signed `payload` with its `signature`,
+  `publicKeyJwk`, `keyFingerprint` and `receiptSha256`. Check it with agentify-dom:
+
+  ```js
+  await verifyPayload(receipt.payload, receipt.signature, receipt.publicKeyJwk); // true
+  ```
+
+  The key is made in the visitor's browser tab, so the signature shows that the payload is
+  unchanged since signing. It does not prove who issued it, and it does not cover the
+  summary or the visitor's details.
+- **Print Claim Check** prints a one-page claim check (`@media print`): items, total,
+  drop-off and ready dates, name, address, hours, warranty and the signature.
+
+The receipt lives in the page's memory, so download or print it before refreshing.
 
 ## Trust Passport permalink and README badge
 
@@ -75,7 +121,7 @@ Node 22 or newer. From this folder:
 npm install            # esbuild only, to minify agentify-dom (dev dependency)
 npm run build:networks # build agentify-dom, run the official builder on both sites, sign both
 npm run serve          # BeaconGrid http://127.0.0.1:8082 · Fieldcraft http://localhost:8083
-npm test               # 97 node:test tests
+npm test               # 113 node:test tests
 npm run verify         # library check + builder --check on both sites + tests
 ```
 
@@ -122,6 +168,7 @@ site/                      BeaconGrid (network: beacongrid)
   site-actions.js          registers the 5 page actions
   bridge/bridge-actions.js the 2 reads shared with every site
   playground.js            agentify-dom playground
+  playground-core.js       its 3 templates, generated files and 8 checks (no DOM)
   walkthrough.js           the deterministic walkthrough
   site.js                  mounts the runtime; pin dialog after the read-only check
   beacongrid.hocon         source of truth for beacongrid.network.json
@@ -272,6 +319,8 @@ for the [NANDA Index](https://nandaindex.org/) or a pull request to `agentic_web
   agent's instructions are honest; the agent says so.
 - The ledger and its key live in one browser profile; clearing site data removes them.
 - The bridge check and test-calls need a browser; in Node they are reported as unchecked.
+- A live probe of another site makes the browser log a console error for each optional file
+  that site does not publish (or serves without CORS). The passport scores it as missing.
 - The runtime's limits apply: `write` actions run without a dialog; partner calls are
   capped at 4 per message; a partner that never answers leaves the chat waiting; the
   network file, instructions included, is public; the LLM provider must allow CORS.

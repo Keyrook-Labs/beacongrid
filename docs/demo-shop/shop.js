@@ -1,8 +1,8 @@
 // Fieldcraft Optical's page script. It creates the one page object (App.page), renders it,
 // and wires the page's own forms to the same methods the assistant calls.
-import { createFieldcraftAgent } from "./fieldcraft-agent.js";
+import { createFieldcraftAgent, receiptExport, receiptFilename } from "./fieldcraft-agent.js";
 import { SERVICES, RULES, addDays, benchSchedule, catalog, dayParts, findService, nextWorkingDay, quote, rulesText, money, todayIso } from "./fieldcraft-core.js";
-import { formArgs, verifyManifestAttestation } from "./lib/agentify-dom.js";
+import { formArgs, readPageFacts, verifyManifestAttestation } from "./lib/agentify-dom.js";
 
 const $ = (selector) => document.querySelector(selector);
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -92,6 +92,8 @@ export class App {
     App.bindEstimator();
     App.bindJourney();
     $("#res-date").addEventListener("change", App.render);
+    $("#receipt-download").addEventListener("click", App.downloadReceipt);
+    $("#receipt-print").addEventListener("click", () => window.print());
     App.agent.onChange(App.render);
     App.renderEstimate();
     App.render();
@@ -330,7 +332,10 @@ export class App {
     const latest = App.ticket.latest;
     const panel = $("#reservation");
     panel.hidden = !latest;
+    // With a confirmed reservation, printing the page prints its claim check.
+    document.body.classList.toggle("has-claim", !!latest);
     if (!latest) return;
+    App.renderPrintClaim(App.ticket.reservations.at(-1));
     panel.classList.toggle("previous", drafting);
     $("#stamp").replaceChildren(
       el("span", drafting ? "Last reservation" : "Reserved", "stamp-word"),
@@ -349,6 +354,50 @@ export class App {
       "Signing key": latest.keyFingerprint,
     };
     for (const [key, value] of Object.entries(rows)) details.append(el("dt", key), el("dd", value, key === "Ticket" || key.includes("SHA") || key.includes("key") ? "mono" : ""));
+  }
+
+  /** The claim check on paper: the receipt's facts, plus where to drop off. */
+  static renderPrintClaim(record) {
+    const receipt = receiptExport(record);
+    const facts = readPageFacts(document);
+    const list = (rows) => {
+      const dl = el("dl");
+      for (const [label, value, className] of rows) if (value) dl.append(el("dt", label), el("dd", value, className));
+      return dl;
+    };
+    const items = el("tbody");
+    for (const item of receipt.summary.items) {
+      const row = el("tr");
+      row.append(el("td", `${item.quantity} × ${item.service}${item.rush ? " (rush)" : ""}${item.itemLabel ? ` for ${item.itemLabel}` : ""}`), el("td", item.total, "num mono"));
+      items.append(row);
+    }
+    const total = el("tr", null, "print-total");
+    total.append(el("th", "Total"), el("td", receipt.summary.total, "num mono"));
+    items.append(total);
+    const table = el("table");
+    table.append(items);
+    const head = el("header");
+    head.append(el("p", "Fieldcraft Optical · Bench claim check", "print-brand"), el("h1", receipt.code), el("p", "Reserved", "print-stamp"));
+    $("#print-claim").replaceChildren(
+      head,
+      list([["Name", receipt.visitor.name], ["Email", receipt.visitor.email], ["Drop-off", receipt.summary.dropOff], ["Ready by", receipt.summary.readyBy], ["Payment", receipt.summary.payment], ["Notes", receipt.visitor.notes]]),
+      table,
+      list([["Address", facts.address], ["Hours", facts.hours], ["Warranty", facts.warranty]]),
+      el("h2", "Signed receipt"),
+      list([["Receipt SHA-256", receipt.receiptSha256, "mono"], ["Signing key", receipt.keyFingerprint, "mono"], ["Signature", receipt.signature, "mono"]]),
+      el("p", facts.demoNote, "print-demo"),
+    );
+  }
+
+  /** Save the latest reservation's receipt as a JSON file. */
+  static downloadReceipt() {
+    const record = App.ticket.reservations.at(-1);
+    if (!record) return;
+    const link = el("a");
+    link.href = URL.createObjectURL(new Blob([`${JSON.stringify(receiptExport(record), null, 2)}\n`], { type: "application/json" }));
+    link.download = receiptFilename(record.code);
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
 
   /** The three-step strip: select services, check the ready date, sign and reserve. */

@@ -55,6 +55,38 @@ export function rank(entry) {
   return snapshotTier(entry) === "reachable" ? (entry.snapshot.bridgeShares ? 2 : 3) : 4;
 }
 
+/** Whether a site's snapshot declares an action by this exact name. */
+export function declaresAction(entry, name) {
+  return (entry.snapshot?.agentTools || []).includes(name);
+}
+
+/**
+ * The action names the most sites declare in the snapshot. A site counts once per name.
+ *
+ * :param entries: Directory entries.
+ * :return: [{name, sites}], at most `limit`: most sites first, ties by name.
+ */
+export function topDeclaredActions(entries, limit = 6) {
+  const sites = new Map();
+  for (const entry of entries) for (const name of new Set(entry.snapshot?.agentTools)) sites.set(name, (sites.get(name) || 0) + 1);
+  return [...sites]
+    .map(([name, count]) => ({ name, sites: count }))
+    .sort((a, b) => b.sites - a.sites || (a.name < b.name ? -1 : 1))
+    .slice(0, limit);
+}
+
+/**
+ * A random site the snapshot read with CORS, for a live audit. The local demo peer is not
+ * in the pool: its snapshot tier is "local-peer".
+ *
+ * :param options: {exclude: an entry id to skip, random: returns a number in [0, 1)}.
+ * :return: The entry, or null when there is none to pick.
+ */
+export function pickReachablePeer(entries, { exclude = null, random = Math.random } = {}) {
+  const pool = entries.filter((e) => snapshotTier(e) === "reachable" && e.id !== exclude);
+  return pool.length ? pool[Math.floor(random() * pool.length)] : null;
+}
+
 /** A directory entry as search results show it: small, with derived URLs. */
 export function entryView(entry) {
   const snap = entry.snapshot || {};

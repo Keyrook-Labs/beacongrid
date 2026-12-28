@@ -30,6 +30,42 @@ export function ticketCode() {
   return `FC-${[...bytes].map((b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("")}`;
 }
 
+export const receiptFilename = (code) => `fieldcraft-receipt-${code}.json`;
+
+/**
+ * One reservation as the visitor keeps it: a readable summary, the visitor's own details,
+ * and the signed payload with its signature and public key. The signature is ECDSA P-256
+ * with SHA-256 over canonicalJson(payload), so it covers the payload only. The same
+ * reservation always gives the same receipt. The download and the printed claim check
+ * both come from here.
+ *
+ * :param record: A reservation from ticket.reservations.
+ * :return: The receipt, ready for JSON.stringify.
+ */
+export function receiptExport(record) {
+  // Everything in the record that is not listed here is what the key signed.
+  const { customerName, email, notes, receiptSha256, signature, keyFingerprint, publicKeyJwk, ...payload } = record;
+  return {
+    type: "fieldcraft/job-receipt/v1",
+    issuer: "Fieldcraft Optical",
+    code: payload.code,
+    summary: {
+      items: payload.items.map((item) => ({ service: findService(item.serviceId).name, quantity: item.quantity, rush: item.rush, ...(item.itemLabel ? { itemLabel: item.itemLabel } : {}), total: money(item.totalCents) })),
+      total: money(payload.totalCents),
+      dropOff: describeDate(payload.dropOffDate).label,
+      readyBy: describeDate(payload.readyBy).label,
+      payment: "At drop-off. Nothing was charged online.",
+    },
+    visitor: { name: customerName, email, notes },
+    payload,
+    signature,
+    publicKeyJwk,
+    keyFingerprint,
+    receiptSha256,
+    note: "Signed with a key made in the visitor's browser tab: the signature shows that payload is unchanged since signing, not who issued it. It does not cover summary or visitor. Demo bench: no repair is booked and nothing is charged.",
+  };
+}
+
 /**
  * Create the bench page object.
  *

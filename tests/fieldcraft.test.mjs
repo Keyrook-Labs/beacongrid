@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionRegistry } from "../demo-shop/runtime/actions.js";
 import { Clock, addWorkingDays, quote } from "../demo-shop/fieldcraft-core.js";
-import { AGENT_TOOLS, createFieldcraftAgent } from "../demo-shop/fieldcraft-agent.js";
-import { verifyPayload } from "../demo-shop/lib/agentify-dom.js";
-import { readJson } from "./helpers.mjs";
+import { AGENT_TOOLS, createFieldcraftAgent, receiptExport, receiptFilename } from "../demo-shop/fieldcraft-agent.js";
+import { canonicalJson, keyFingerprint, sha256Hex, verifyPayload } from "../demo-shop/lib/agentify-dom.js";
+import { readJson, readText } from "./helpers.mjs";
 
 // Wednesday 6 January 2027, 10:00 local time.
 Clock.now = () => new Date(2027, 0, 6, 10);
@@ -123,6 +123,47 @@ test("an approved reservation stores a signed receipt and clears the ticket; tex
   assert.equal(ticket.lines.length, 0);
   assert.equal(agent.page.getState().latestReservation.code, result.code);
   assert.ok(!JSON.stringify(result).includes(args.email.trim()), "the email is not echoed back to the model");
+});
+
+test("the downloaded receipt holds the signed payload, so anyone can verify the file", async () => {
+  const { agent, ticket } = createFieldcraftAgent();
+  await agent.page.add_ticket_item({ serviceId: "rangefinder-align", quantity: 3, itemLabel: "Leica M6" });
+  await agent.page.add_ticket_item({ serviceId: "af-calibration", quantity: 1, rush: true });
+  const state = agent.page.getState();
+  const reserved = await agent.page.reserve_job_ticket({ customerName: " Alex Kim ", email: "alex@example.com", dropOffDate: "2027-01-08", notes: "Call first", expectedVersion: state.version, expectedTotalCents: state.ticket.totalCents });
+  assert.equal(reserved.ok, true, reserved.reason);
+  const record = ticket.reservations[0];
+  // What a visitor gets: the file's text, parsed again.
+  const receipt = JSON.parse(JSON.stringify(receiptExport(record)));
+  assert.deepEqual(receipt, JSON.parse(JSON.stringify(receiptExport(record))), "the same reservation gives the same receipt");
+  assert.equal(receiptFilename(receipt.code), `fieldcraft-receipt-${reserved.code}.json`);
+  assert.deepEqual([receipt.type, receipt.issuer, receipt.code], ["fieldcraft/job-receipt/v1", "Fieldcraft Optical", reserved.code]);
+  // 3 × $110 less 10% = $297.00; 1 × $85 rush +40% = $119.00. Ready: 6 working days from Fri Jan 8.
+  assert.deepEqual(receipt.summary, {
+    items: [
+      { service: "Rangefinder alignment", quantity: 3, rush: false, itemLabel: "Leica M6", total: "$297.00" },
+      { service: "Lens autofocus calibration", quantity: 1, rush: true, total: "$119.00" },
+    ],
+    total: "$416.00",
+    dropOff: "Fri, Jan 8, 2027",
+    readyBy: "Mon, Jan 18, 2027",
+    payment: "At drop-off. Nothing was charged online.",
+  });
+  assert.deepEqual(receipt.visitor, { name: "Alex Kim", email: "alex@example.com", notes: "Call first" });
+  assert.deepEqual(Object.keys(receipt.payload).sort(), ["code", "dropOffDate", "issuedAt", "items", "readyBy", "totalCents", "type"]);
+  assert.equal(await verifyPayload(receipt.payload, receipt.signature, receipt.publicKeyJwk), true);
+  assert.equal(await sha256Hex(canonicalJson(receipt.payload)), receipt.receiptSha256);
+  assert.equal(await keyFingerprint(receipt.publicKeyJwk), receipt.keyFingerprint);
+  assert.equal(await verifyPayload({ ...receipt.payload, totalCents: 100 }, receipt.signature, receipt.publicKeyJwk), false);
+});
+
+test("the receipt controls leave the page's data-oaw bindings as they were", async () => {
+  const html = await readText("demo-shop/index.html");
+  const values = (attribute) => [...html.matchAll(new RegExp(`${attribute}="([^"]*)"`, "g"))].map((m) => m[1]);
+  assert.deepEqual(values("data-oaw-action"), ["estimate_turnaround", "reserve_job_ticket"]);
+  assert.deepEqual(values("data-oaw-param"), ["serviceId", "quantity", "dropOffDate", "rush", "customerName", "email", "dropOffDate", "notes"]);
+  assert.deepEqual(values("data-oaw-state"), ["benchQueue", "hours", "address", "demoNote", "volumeDiscount", "rushPolicy", "warranty", "notOffered"]);
+  for (const id of ["receipt-download", "receipt-print", "print-claim"]) assert.ok(html.includes(`id="${id}"`), id);
 });
 
 test("the confirmation hook shows the hand-checked details, and declining changes nothing", async () => {

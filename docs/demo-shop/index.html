@@ -126,7 +126,11 @@
               <h3 id="reservation-heading" class="visually-hidden">Bench slot reserved</h3>
               <div id="stamp" class="stamp"></div>
               <dl id="reservation-details" class="kv"></dl>
-              <p class="muted">The receipt is signed with an ECDSA P-256 key made in this tab. Refreshing the page clears it.</p>
+              <p class="muted">The receipt is signed with an ECDSA P-256 key made in this tab. Refreshing the page clears it, so download or print it to keep a copy.</p>
+              <div class="receipt-actions">
+                <button type="button" class="secondary small" id="receipt-download">Download Receipt (.json)</button>
+                <button type="button" class="small" id="receipt-print">Print Claim Check</button>
+              </div>
             </div>
 
             <form id="reserve-form" data-oaw-action="reserve_job_ticket" data-oaw-effect="irreversible" data-oaw-description="Reserve a bench slot for the ticket.">
@@ -156,6 +160,9 @@
         </div>
       </section>
     </main>
+
+    <!-- The claim check as it prints. shop.js fills it once a reservation is confirmed. -->
+    <section id="print-claim" class="print-claim" aria-label="Printed claim check"></section>
 
     <footer class="foot">
       <span>Built with agentify-dom on the Open Agentic Web runtime.</span>

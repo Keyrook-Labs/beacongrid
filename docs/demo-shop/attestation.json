@@ -9,7 +9,7 @@
     "https://fieldcraft-optical.pages.dev",
     "https://keyrook-labs.github.io"
   ],
-  "issuedAt": "2026-12-28T13:12:35.959Z",
+  "issuedAt": "2026-12-28T15:17:34.509Z",
   "publicKeyJwk": {
     "crv": "P-256",
     "kty": "EC",
@@ -47,5 +47,5 @@
       "sha256": "49cd9434dbd4d8996ba9214dc8632c33fe3c385f94e0b50e4ea3b14a28c7d558"
     }
   ],
-  "signature": "ev1FekRqTOt99sPw-rElHXqYB8NgtmJsbCxJVu2Tybad92rm52a_dmxteg1G4aC56zGvJguO2BFZFaf2xIIZIg"
+  "signature": "qgqWJxCR2lj3WDx7Cc3bZLOW6S2L0HIjiztckH1neCs0XadvLe4up8Q4inHswCpnjlQ3mKif0mXuNQ-PMMZ4UA"
 }

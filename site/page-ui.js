@@ -1,7 +1,7 @@
 // BeaconGrid's page UI: the directory, the verifier report, the ledger, the agentify-dom
 // playground and the walkthrough. Every value read from another site goes into the page
 // through textContent, never as HTML.
-import { CATEGORIES, SNAPSHOT_TIERS, entryView, localPeerBase, rank, snapshotTier } from "./registry-core.js";
+import { CATEGORIES, SNAPSHOT_TIERS, declaresAction, entryView, localPeerBase, pickReachablePeer, rank, snapshotTier, topDeclaredActions } from "./registry-core.js";
 import { DIRECTORY_META, FEATURED_META } from "./directory-data.js";
 import { browserBridgeCall } from "./verifier.js";
 import { STEPS, journeySteps } from "./journey.js";
@@ -109,7 +109,8 @@ export function sampleArgs(schema) {
 }
 
 export class BeaconUI {
-  static filters = { query: "", capability: "", tiers: new Set(), category: "", callable: false };
+  /** `action` is an exact declared-action name, set by a capability chip. */
+  static filters = { query: "", capability: "", action: "", tiers: new Set(), category: "", callable: false };
   static selectedId = null;
   static reportBase = null;
   static previews = new Map();
@@ -238,7 +239,14 @@ export class BeaconUI {
       cats.append(h("button", { type: "button", class: "option-button", "data-category": category, on: { click: () => BeaconUI.setCategory(category) } }, h("span", {}, category), h("span", { class: "n mono" }, String(summary.categories[category]))));
     }
     let timer;
-    const typed = () => { clearTimeout(timer); timer = setTimeout(() => { BeaconUI.filters.query = $("#dir-query").value; BeaconUI.filters.capability = $("#dir-capability").value; BeaconUI.renderList(); }, 120); };
+    const typed = () => { clearTimeout(timer); timer = setTimeout(() => {
+      const f = BeaconUI.filters;
+      f.query = $("#dir-query").value;
+      f.capability = $("#dir-capability").value;
+      // Editing the field turns a chip's exact match back into a substring search.
+      if (f.action !== f.capability) f.action = "";
+      BeaconUI.renderList();
+    }, 120); };
     $("#dir-query").addEventListener("input", typed);
     $("#dir-capability").addEventListener("input", typed);
     $("#dir-callable").addEventListener("change", (event) => { BeaconUI.filters.callable = event.target.checked; BeaconUI.renderList(); });
@@ -251,7 +259,8 @@ export class BeaconUI {
   /**
    * The ecosystem health strip: every listed site in one proportional bar. Segments do not
    * overlap: peer-callable sites, other reachable sites, blocked (no CORS or HTTP error),
-   * invalid manifests. Each legend item filters the list.
+   * invalid manifests. Each legend item filters the list. Beside the bar, a live audit of a
+   * random reachable site; below, the most-declared actions, each a filter.
    */
   static renderHealth(summary) {
     const entries = BeaconUI.registry.entries;
@@ -268,18 +277,69 @@ export class BeaconUI {
     const bad = entries.filter((e) => [...blockedTiers, "invalid"].includes(tierOf(e))).length;
     const pct = (n) => `${((n / total) * 100).toFixed(1)}%`;
     const stat = (n, label, tone) => h("div", { class: `kpi ${tone}` }, h("span", { class: "kpi-n mono" }, String(n)), h("span", { class: "kpi-label" }, label));
+    const top = topDeclaredActions(entries);
     $("#dir-health").replaceChildren(
       h("div", { class: "kpis" },
         stat(reachable, "CORS-reachable", "tone-reach"),
         stat(summary.callableByPeers, "Peer-callable", "tone-good"),
         stat(bad, "Blocked or invalid", "tone-bad"),
       ),
-      h("div", { class: "seg-bar", role: "img", "aria-label": segments.map((s) => `${s.n} ${s.label}`).join(", ") },
-        segments.filter((s) => s.n).map((s) => h("span", { class: `seg seg-${s.key}`, style: `flex-grow:${s.n}`, title: `${s.n} ${s.label} (${pct(s.n)})` }))),
+      h("div", { class: "bar-row" },
+        h("div", { class: "seg-bar", role: "img", "aria-label": segments.map((s) => `${s.n} ${s.label}`).join(", ") },
+          segments.filter((s) => s.n).map((s) => h("span", { class: `seg seg-${s.key}`, style: `flex-grow:${s.n}`, title: `${s.n} ${s.label} (${pct(s.n)})` }))),
+        h("button", { type: "button", class: "small", id: "audit-random", title: `Pick one of the ${reachable} CORS-reachable sites at random and probe it live`, on: { click: () => BeaconUI.auditRandomPeer() } }, "Audit Random Live Peer"),
+      ),
       h("div", { class: "seg-legend" }, segments.map((s) => h("button", { type: "button", class: "legend-item", title: `${s.hint}. Show only these.`, on: { click: s.apply } },
-        h("span", { class: `swatch seg-${s.key}` }), h("span", {}, s.label), h("span", { class: "mono muted" }, String(s.n)))),
-        h("span", { class: "kpi-note muted" }, `${entries.filter((e) => !e.local).length} sites probed from Node · ${DIRECTORY_META.snapshotAt.slice(0, 10)}`)),
+        h("span", { class: `swatch seg-${s.key}` }), h("span", {}, s.label), h("span", { class: "mono muted" }, String(s.n))))),
+      h("div", { class: "caps", role: "group", "aria-labelledby": "caps-title" },
+        h("div", { class: "caps-head" },
+          h("span", { id: "caps-title", class: "caps-title", title: `Counted from each of the ${entries.length} listed sites' declared actions in the snapshot` }, `Most-declared actions across ${entries.length} sites`),
+          h("span", { class: "kpi-note muted" }, `${entries.filter((e) => !e.local).length} sites probed from Node · ${DIRECTORY_META.snapshotAt.slice(0, 10)}`),
+        ),
+        h("div", { class: "caps-grid" }, top.map(({ name, sites }) => h("button", { type: "button", class: "cap", "data-action": name, "aria-pressed": "false", "aria-label": `${name}: ${sites} sites`, title: `Show the ${sites} sites that declare ${name}`, on: { click: () => BeaconUI.filterByAction(name) } },
+          h("span", { class: "cap-name mono" }, name),
+          h("span", { class: "cap-n mono" }, String(sites)),
+          h("span", { class: "cap-share", style: `width:${((sites / top[0].sites) * 100).toFixed(1)}%`, "aria-hidden": "true" }),
+        ))),
+      ),
     );
+  }
+
+  /** A capability chip: show every site that declares the action. Pressing it again clears it. */
+  static filterByAction(name) {
+    BeaconUI.resetFilters(BeaconUI.filters.action === name ? {} : { capability: name, action: name });
+    $("#dir-scroll").scrollTop = 0;
+  }
+
+  /** Clear every directory filter, apply `next`, and bring the controls in step. */
+  static resetFilters(next = {}) {
+    Object.assign(BeaconUI.filters, { query: "", capability: "", action: "", tiers: new Set(), category: "", callable: false }, next);
+    $("#dir-query").value = BeaconUI.filters.query;
+    $("#dir-capability").value = BeaconUI.filters.capability;
+    $("#dir-callable").checked = false;
+    for (const box of document.querySelectorAll("#dir-tiers input")) box.checked = false;
+    BeaconUI.setCategory(BeaconUI.filters.category);
+  }
+
+  /** Pick a random CORS-reachable site, show it in the list and probe it live. */
+  static async auditRandomPeer() {
+    const peer = pickReachablePeer(BeaconUI.registry.entries, { exclude: BeaconUI.selectedId });
+    if (!peer) return;
+    const button = $("#audit-random");
+    button.disabled = true;
+    button.textContent = "Auditing…";
+    try {
+      if (!BeaconUI.filterAll().includes(peer)) BeaconUI.resetFilters();
+      BeaconUI.select(peer.id);
+      $(`#dir-rows tr[data-id="${CSS.escape(peer.id)}"]`)?.scrollIntoView({ block: "center" });
+      $("#inspector").scrollTop = 0;
+      await BeaconUI.probeSelected(peer.base);
+    } catch (error) {
+      $("#insp-passport")?.append(h("p", { class: "diag" }, `The audit failed: ${error.message}`));
+    } finally {
+      button.disabled = false;
+      button.textContent = "Audit Random Live Peer";
+    }
   }
 
   /** Set the snapshot and callable filters from the health strip, and sync the checkboxes. */
@@ -309,7 +369,8 @@ export class BeaconUI {
       if (f.category && e.category !== f.category) return false;
       if (f.tiers.size && !f.tiers.has(snapshotTier(e))) return false;
       if (f.callable && snap.bridgeShares !== true) return false;
-      if (cap && !(snap.agentTools || []).some((t) => t.toLowerCase().includes(cap))) return false;
+      if (f.action) { if (!declaresAction(e, f.action)) return false; }
+      else if (cap && !(snap.agentTools || []).some((t) => t.toLowerCase().includes(cap))) return false;
       const hay = `${e.name} ${e.description} ${e.category} ${e.url} ${(snap.agentTools || []).join(" ")}`.toLowerCase();
       return words.every((w) => hay.includes(w));
     }).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
@@ -318,6 +379,7 @@ export class BeaconUI {
   static renderList() {
     const entries = BeaconUI.filterAll();
     $("#dir-count").textContent = `${entries.length} of ${BeaconUI.registry.entries.length}`;
+    for (const chip of document.querySelectorAll("#dir-health .cap")) chip.setAttribute("aria-pressed", String(chip.dataset.action === BeaconUI.filters.action));
     const rows = entries.map((e) => {
       const tier = snapshotTier(e);
       const tools = e.snapshot?.agentTools?.length || 0;

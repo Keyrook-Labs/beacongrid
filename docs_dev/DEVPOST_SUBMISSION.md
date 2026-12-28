@@ -30,7 +30,7 @@ Find, verify and trust agentic websites, and turn any web page into one, with a 
 
 ## Video
 
-`<YouTube URL>` (1:50, script in docs_dev/DEMO_SCRIPT.md)
+`<YouTube URL>` (2:00, script in docs_dev/DEMO_SCRIPT.md)
 
 ---
 
@@ -51,7 +51,9 @@ peers (Fieldcraft Optical, and PortDesk and HarborQuote as featured peers, probe
 their real HTTPS manifests and tagged as not on the official list), searchable by words, by declared action name (from each site's own manifest), by category
 and by whether its bridge shares actions. Its two directory reads are shared through the
 action bridge with `callerOrigins: ["*"]`, so any other agentic site can ask BeaconGrid to
-find peers.
+find peers. An ecosystem strip ranks the six action names the most sites declare, each a
+one-click filter, and **Audit Random Live Peer** picks a CORS-reachable site at random and
+probes it live.
 
 **Live prober and Trust Passport.** From the visitor's browser, with no credentials,
 BeaconGrid reads a site's `agent-manifest.json`, network, `links.json`, discovery files and
@@ -88,12 +90,17 @@ get page methods that return `{ok}` or `{ok: false, field, reason}`, runtime-saf
 Schemas, automatic `expectedVersion` and `expectedTotalCents` guards on irreversible
 actions, a confirmation hook that refuses before any dialog opens, ECDSA P-256 attestation
 signing and verification, and a scaffold generator whose output passes the official
-`build_network.mjs` with 0 errors and 0 warnings. BeaconGrid has a playground tab for it.
+`build_network.mjs` with 0 errors and 0 warnings. BeaconGrid has a playground tab for it,
+with three starters (Corner Bakery, Dental Clinic, Export Freight Desk) that run live, pass
+8 in-browser checks and pass the official builder. The freight desk also generates a bridge
+file that shares its rate quote with every site and keeps booking local.
 
 **Fieldcraft Optical.** A camera repair bench built with agentify-dom: live quotes, a visual
 bench schedule (drop-off, queue, bench days, ready date, warranty), a claim-check job ticket
-and a signed reservation. Its bridge shares its price
-and turnaround reads with every site; BeaconGrid's agent asks it after a consent card.
+and a signed reservation. A confirmed reservation downloads as a JSON receipt that carries
+the signed payload and its public key, or prints as a one-page claim check. Its bridge
+shares its price and turnaround reads with every site; BeaconGrid's agent asks it after a
+consent card.
 
 ### How we built it
 
@@ -101,9 +108,9 @@ Both sites follow the agentify-website skill exactly: the runtime copied unchang
 networks built with the skill's builder (0 errors, 0 warnings on both), the template's
 grounding and partner rules, a two-agent BeaconGrid network where a clerk alone holds the
 irreversible pin, and BYOK through the runtime (Otari, OpenRouter, OpenAI, Anthropic). The
-registry, prober and ledger are DOM-free modules, so 97 `node:test` tests drive the same
-code the page runs, against the real runtime registry and the real site files. Web Crypto
-does every hash and signature; no third-party script loads.
+registry, prober, ledger and playground generator are DOM-free modules, so 113 `node:test`
+tests drive the same code the page runs, against the real runtime registry and the real site
+files. Web Crypto does every hash and signature; no third-party script loads.
 
 ### Challenges we ran into
 

@@ -3,77 +3,10 @@
 //
 // The edited HTML is parsed with DOMParser and never enters the live page. The widget is
 // rebuilt from the scanned action specs with createElement, attributes and textContent.
-import { VERSION, createDomAgent, generateAgenticScaffold, readPageFacts, scanDeclarativeActions } from "./lib/agentify-dom.js";
+import { VERSION, createDomAgent, readPageFacts, scanDeclarativeActions } from "./lib/agentify-dom.js";
 import { trustedHtml } from "./runtime/trusted-types.js";
 import { badge, h } from "./page-ui.js";
-
-export const SAMPLE_HTML = `<!-- A bakery page. Each data-oaw-action form becomes a site action. -->
-<form data-oaw-action="get_bakery_menu" data-oaw-effect="read"
-      data-oaw-description="Read today's breads and cakes with prices. Changes nothing.">
-  <button>Show today's menu</button>
-</form>
-
-<form data-oaw-action="preorder_cake" data-oaw-effect="irreversible"
-      data-oaw-description="Pre-order a whole cake for pickup. First ask for the cake, the date and a name.">
-  <select data-oaw-param="cake" required data-oaw-description="Cake id from the menu.">
-    <option value="lemon-drizzle">Lemon drizzle</option>
-    <option value="dark-chocolate">Dark chocolate</option>
-  </select>
-  <input data-oaw-param="pickupDate" type="date" required
-         data-oaw-description="Pickup date, YYYY-MM-DD.">
-  <input data-oaw-param="servings" type="number" min="6" max="24" step="1" required
-         data-oaw-description="How many servings, 6 to 24.">
-  <input data-oaw-param="name" maxlength="80" required data-oaw-description="The visitor's name.">
-  <button>Pre-order</button>
-</form>
-
-<p data-oaw-state="hours">Open Tuesday to Saturday, 07:00 to 15:00.</p>`;
-
-const NAME = /^[A-Za-z][\w-]{0,79}$/;
-const escapeHtml = (text) => String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-
-/** app.js for the generated site: the page object that site-actions.js imports. */
-export function quickstart(actions, net) {
-  const width = Math.max(...actions.map((a) => a.name.length)) + 2;
-  const lines = actions.map((a) => `  ${`${a.name}:`.padEnd(width)} (args) => ({ ok: true }),${a.effect === "irreversible" ? " // irreversible: version-checked" : ""}`);
-  return `import { createDomAgent } from "./lib/agentify-dom.js";
-
-// Your page's own logic: one handler per data-oaw-action, each returns plain JSON.
-const handlers = {
-${lines.join("\n")}
-};
-
-export const agent = createDomAgent({
-  root: document,          // reads data-oaw-action forms and data-oaw-state facts
-  state: { name: "get_${net}_state", description: "Read the page state and version." },
-  handlers,
-});
-agent.bindForms();                                 // page forms call the same methods
-export const App = { page: agent.page };           // site-actions.js: App.page[name]
-export const registerActions = agent.registerActions;
-`;
-}
-
-/** index.html for the generated site: the builder's markup, summarized, plus app.js. */
-export function pageHtml(site, actions, facts) {
-  return [
-    "<!doctype html>",
-    '<html lang="en">',
-    "<head>",
-    '  <meta charset="utf-8">',
-    `  <title>${escapeHtml(site)}</title>`,
-    '  <script type="module" src="app.js"></script>',
-    '  <script type="module" src="site.js"></script> <!-- optional: the assistant -->',
-    "</head>",
-    "<body>",
-    "  <!-- Paste the builder's data-oaw-* markup here, unchanged: -->",
-    ...actions.map((a) => `  <form data-oaw-action="${a.name}" data-oaw-effect="${a.effect}">…</form>`),
-    ...Object.keys(facts).map((k) => `  <p data-oaw-state="${escapeHtml(k)}">…</p>`),
-    "</body>",
-    "</html>",
-    "",
-  ].join("\n");
-}
+import { TEMPLATES, isActionName, scaffoldChecks, scaffoldFiles } from "./playground-core.js";
 
 // A small highlighter: tokens become spans with textContent, never HTML.
 const RULES = {
@@ -117,7 +50,17 @@ function inputFor(name, spec, source) {
   return input;
 }
 
+/** A widget input with the markup's own value="..." filled in, if it has one. */
+function filledInput(name, spec, source) {
+  const input = inputFor(name, spec, source);
+  const value = source?.getAttribute?.("value");
+  if (value && spec.type !== "boolean") input.value = value;
+  return input;
+}
+
 export class Playground {
+  static template = TEMPLATES[0];
+  static shared = [];
   static files = {};
   static current = null;
   static checks = [];
@@ -125,8 +68,9 @@ export class Playground {
   static actions = [];
 
   static mount() {
-    const area = document.querySelector("#pg-html");
-    area.value = SAMPLE_HTML;
+    document.querySelector("#pg-templates").replaceChildren(...TEMPLATES.map((t) => h("button", { type: "button", class: "pg-template", "data-template": t.id, "aria-pressed": "false", on: { click: () => Playground.load(t) } },
+      h("span", { class: "pg-template-name" }, t.label),
+      h("span", { class: "pg-template-pitch" }, t.pitch))));
     let timer;
     const update = () => { clearTimeout(timer); timer = setTimeout(Playground.update, 150); };
     for (const id of ["#pg-html", "#pg-site", "#pg-offers"]) document.querySelector(id).addEventListener("input", update);
@@ -139,54 +83,62 @@ export class Playground {
       document.querySelector("#pg-lib").textContent = `agentify-dom ${VERSION} · ${bytes.byteLength.toLocaleString("en-US")} B · 0 deps`;
       document.querySelector("#pg-lib").title = `${bytes.byteLength.toLocaleString("en-US")} bytes, zero-dependency ES module, as served to this page`;
     }).catch(() => {});
+    Playground.load(TEMPLATES[0]);
+  }
+
+  /** Put a starter template in the builder, then rebuild the widget, files and checks. */
+  static load(template) {
+    Playground.template = template;
+    document.querySelector("#pg-html").value = template.html;
+    document.querySelector("#pg-site").value = template.site;
+    document.querySelector("#pg-offers").value = template.offers;
+    document.querySelector("#pg-log").textContent = "Submit a form above.";
+    for (const pill of document.querySelectorAll("#pg-templates .pg-template")) pill.setAttribute("aria-pressed", String(pill.dataset.template === template.id));
     Playground.update();
+    for (const id of ["#pg-html", "#pg-file", ".pg-live"]) document.querySelector(id).scrollTop = 0;
   }
 
   /** Read the HTML, rebuild the widget, regenerate the files and check them. */
   static update() {
     const status = document.querySelector("#pg-status");
     const doc = new DOMParser().parseFromString(trustedHtml(document.querySelector("#pg-html").value), "text/html");
-    const actions = scanDeclarativeActions(doc).filter((a) => NAME.test(a.name || ""));
+    const actions = scanDeclarativeActions(doc).filter((a) => isActionName(a.name));
     const facts = readPageFacts(doc);
     const site = document.querySelector("#pg-site").value || "My Site";
     document.querySelector("#pg-count").textContent = `${actions.length} action${actions.length === 1 ? "" : "s"} · ${Object.keys(facts).length} fact${Object.keys(facts).length === 1 ? "" : "s"}`;
     Playground.actions = actions;
-    Playground.renderWidget(actions);
-    if (!actions.length) {
-      status.textContent = "No data-oaw-action found. Add data-oaw-action=\"name\" to a form.";
-      Playground.files = {};
-      Playground.runChecks(actions);
-      Playground.renderFiles();
-      return;
-    }
-    try {
-      const files = generateAgenticScaffold({
-        siteName: site,
-        offers: document.querySelector("#pg-offers").value || undefined,
-        actions: actions.map(({ name, effect, description, params }) => ({ name, effect, description, params })),
-        cannot: ["take payment", "deliver"],
-      });
-      const net = Object.keys(files).find((n) => n.endsWith(".hocon")).replace(/\.hocon$/, "");
-      Playground.files = { ...files, "app.js": quickstart(actions, net), "index.html": pageHtml(site, actions, facts) };
-      const irreversible = actions.filter((a) => a.effect === "irreversible").length;
-      status.textContent = `${irreversible} irreversible action${irreversible === 1 ? " gets" : "s get"} expectedVersion · ${Object.keys(Playground.files).length} files`;
-    } catch (error) {
-      status.textContent = `Cannot generate: ${error.message}`;
-      Playground.files = {};
-    }
+    Playground.shared = [];
+    Playground.files = {};
+    if (actions.length) {
+      try {
+        const { cannot, share } = Playground.template;
+        const offers = document.querySelector("#pg-offers").value;
+        ({ files: Playground.files, shared: Playground.shared } = scaffoldFiles({ site, offers, cannot, share, actions, facts }));
+        const irreversible = actions.filter((a) => a.effect === "irreversible").length;
+        status.textContent = [
+          Playground.shared.length ? `${Playground.shared.length} read${Playground.shared.length === 1 ? "" : "s"} shared with every site` : null,
+          `${irreversible} irreversible action${irreversible === 1 ? " gets" : "s get"} expectedVersion`,
+          `${Object.keys(Playground.files).length} files`,
+        ].filter(Boolean).join(" · ");
+      } catch (error) {
+        status.textContent = `Cannot generate: ${error.message}`;
+      }
+    } else status.textContent = "No data-oaw-action found. Add data-oaw-action=\"name\" to a form.";
+    Playground.renderWidget(actions, Playground.shared);
     Playground.runChecks(actions);
     Playground.renderFiles();
   }
 
   /** One card per action, bound with createDomAgent + bindForms; handlers echo their arguments. */
-  static renderWidget(actions) {
+  static renderWidget(actions, shared = []) {
     const widget = document.querySelector("#pg-widget");
     const log = document.querySelector("#pg-log");
     const cards = actions.slice(0, 8).map((a) => {
-      const fields = Object.entries(a.params).map(([name, spec]) => h("label", { class: `pg-field ${spec.type === "boolean" ? "check" : ""}` }, h("span", { class: "mono" }, `${name}${spec.required ? "" : " (optional)"}`), inputFor(name, spec, a.element.querySelector(`[data-oaw-param="${CSS.escape(name)}"]`))));
+      const fields = Object.entries(a.params).map(([name, spec]) => h("label", { class: `pg-field ${spec.type === "boolean" ? "check" : ""}` }, h("span", { class: "mono" }, `${name}${spec.required ? "" : " (optional)"}`), filledInput(name, spec, a.element.querySelector(`[data-oaw-param="${CSS.escape(name)}"]`))));
       const label = a.element.querySelector("button")?.textContent.trim() || (a.effect === "read" ? "Run" : "Submit");
       return h("form", { class: `pg-card effect-${a.effect}`, "data-oaw-action": a.name, "data-oaw-effect": a.effect, "data-oaw-description": a.description, novalidate: true },
         h("div", { class: "pg-card-head" }, h("code", {}, a.name), badge(`effect-${a.effect}`, a.effect)),
+        shared.length ? h("span", { class: `pg-scope mono ${shared.includes(a.name) ? "shared" : ""}` }, shared.includes(a.name) ? '⇄ every site · callerOrigins ["*"]' : "local-only · not on the bridge") : null,
         a.description ? h("p", { class: "pg-card-desc" }, a.description) : null,
         fields.length ? h("div", { class: "pg-fields" }, fields) : null,
         h("div", { class: "pg-card-foot" }, h("button", { type: "submit", class: a.effect === "read" ? "secondary small" : "small" }, label.slice(0, 40)), a.effect === "irreversible" ? h("span", { class: "muted small" }, "sends expectedVersion") : null),
@@ -205,42 +157,13 @@ export class Playground {
       log.textContent = result.ok
         ? `${name}(${JSON.stringify(args)})\n→ ok · version ${result.version}`
         : `${name} refused: ${result.reason}${result.field ? ` (field ${result.field})` : ""}\n→ nothing ran · version ${Playground.agent.version}`;
+      log.scrollIntoView({ block: "nearest" }); // taller templates push it below the fold
     });
   }
 
   /** Structural checks of the generated files, plus the live agent's sharing rule. */
   static runChecks(actions) {
-    const files = Playground.files;
-    const checks = [];
-    const add = (label, fn) => { let ok = false; let note = ""; try { const r = fn(); ok = r === true; note = typeof r === "string" ? r : ""; } catch (error) { note = error.message; } checks.push({ label, ok, note }); };
-    const hoconName = Object.keys(files).find((n) => n.endsWith(".hocon"));
-    const net = hoconName?.replace(/\.hocon$/, "");
-    const parse = (text) => JSON.parse(text.replace(/^#[^\n]*\n/gm, ""));
-    const names = actions.map((a) => a.name);
-    const same = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
-    if (!hoconName) {
-      checks.push({ label: "At least one data-oaw-action", ok: false, note: "Nothing to generate." });
-    } else {
-      const manifest = () => JSON.parse(files["agent-manifest.json"]);
-      const hocon = () => parse(files[hoconName]);
-      const defs = () => JSON.parse(files["site-actions.js"].match(/const DEFINITIONS = (\[[\s\S]*?\n\]);/)[1]);
-      add("agent-manifest.json is valid JSON", () => !!manifest());
-      add(`${hoconName} parses (HOCON is a superset of JSON)`, () => !!hocon());
-      add("Manifest names the network, front agent and network file", () => {
-        const n = manifest().networks[0];
-        return n.name === net && n.hocon === `./${net}.network.json` && hocon().tools[0].name === n.front_man || "names disagree";
-      });
-      add("Front agent lists every action as a website_ tool", () => same(hocon().tools[0].tools, names.map((n) => `website_${n}`)) || "tool list differs");
-      add("site-actions.js and the manifest declare the same actions", () => (same(defs().map((d) => d.name), names) && same(manifest().actions.agentTools, names)) || "action lists differ");
-      add("Every irreversible action requires expectedVersion", () => defs().filter((d) => d.effect === "irreversible").every((d) => d.inputSchema.required?.includes("expectedVersion")) || "missing expectedVersion");
-      add("links.json names the network", () => !!JSON.parse(files["links.json"]).networks[net] || "network missing");
-      add("Live agent shares reads with any origin and refuses to share changes", () => {
-        const agent = Playground.agent;
-        const reads = actions.filter((a) => a.effect === "read").map((a) => a.name);
-        if (reads.length) agent.definitions({ only: reads, availability: "bridge", callerOrigins: ["*"] });
-        return actions.filter((a) => a.effect !== "read").every((a) => { try { agent.definitions({ only: [a.name], availability: "bridge", callerOrigins: ["*"] }); return false; } catch { return true; } }) || "a change could be shared with *";
-      });
-    }
+    const checks = scaffoldChecks(Playground.files, actions, Playground.agent, Playground.shared);
     Playground.checks = checks;
     const passed = checks.filter((c) => c.ok).length;
     const ok = passed === checks.length;
@@ -267,7 +190,8 @@ export class Playground {
     const text = Playground.current ? Playground.files[Playground.current] : "";
     document.querySelector("#pg-file").replaceChildren(highlight(text, langOf(Playground.current || "")));
     const lines = text ? text.replace(/\n$/, "").split("\n").length : 0;
-    document.querySelector("#pg-file-meta").textContent = Playground.current ? `${Playground.current} · ${lines} lines · ${new Blob([text]).size.toLocaleString("en-US")} B` : "";
+    // No-break spaces keep each number with its unit when the line wraps.
+    document.querySelector("#pg-file-meta").textContent = Playground.current ? `${Playground.current} · ${lines}\u00a0lines · ${new Blob([text]).size.toLocaleString("en-US")}\u00a0B` : "";
   }
 
   static async copy() {
