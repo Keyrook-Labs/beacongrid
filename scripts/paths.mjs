@@ -5,10 +5,9 @@ import { fileURLToPath } from "node:url";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-// The official cognizant-ai-labs/agentic-web checkout. Override with AGENTIC_WEB_REF.
-export const REF = process.env.AGENTIC_WEB_REF
-  || "/Users/ngominhphuong/.gemini/antigravity/brain/118c7ff9-b46f-4f8b-87b4-2dffb511b57c/scratch/agentic-web-ref";
-export const SKILL = path.join(REF, "skills", "agentify-website");
+// The official cognizant-ai-labs/agentic-web skill kit (vendored in vendor/agentify-website, override via AGENTIC_WEB_REF).
+export const REF = process.env.AGENTIC_WEB_REF || null;
+export const SKILL = REF ? path.join(REF, "skills", "agentify-website") : path.join(ROOT, "vendor", "agentify-website");
 export const BUILDER = path.join(SKILL, "scripts", "build_network.mjs");
 export const REF_RUNTIME = path.join(SKILL, "runtime");
 export const HAS_REF = existsSync(BUILDER);
@@ -22,7 +21,7 @@ export const SITES = [
     dir: path.join(ROOT, "site"),
     hocon: "beacongrid.hocon",
     network: "beacongrid",
-    publisher: { name: "BeaconGrid", contact: "https://github.com/cognizant-ai-labs/agentic-web" },
+    publisher: { name: "BeaconGrid (Keyrook Labs)", contact: "https://github.com/Keyrook-Labs/beacongrid" },
     origins: ["http://127.0.0.1:8082", "http://localhost:8082"],
   },
   {

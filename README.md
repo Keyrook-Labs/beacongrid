@@ -1,5 +1,7 @@
 # BeaconGrid
 
+> **Built by [Keyrook Labs](https://github.com/Keyrook-Labs)** · **Live Demo:** [BeaconGrid Directory](https://keyrook-labs.github.io/beacongrid/) · [Fieldcraft Optical Peer](https://keyrook-labs.github.io/beacongrid/demo-shop/) · [`agentify-dom.js`](https://keyrook-labs.github.io/beacongrid/packages/agentify-dom/agentify-dom.js)
+
 **A trust directory, live capability prober and drop-in `agentify-dom` bridge for the Open Agentic Web.**
 
 BeaconGrid answers three of the Open Agentic Web Challenge's inspiration prompts with one
@@ -27,7 +29,7 @@ Node 22 or newer. From this folder:
 npm install            # esbuild only, to minify agentify-dom (dev dependency)
 npm run build:networks # build agentify-dom, run the official builder on both sites, sign both
 npm run serve          # BeaconGrid http://127.0.0.1:8082 · Fieldcraft http://localhost:8083
-npm test               # 76 node:test tests
+npm test               # 77 node:test tests
 npm run verify         # library check + builder --check on both sites + tests
 ```
 

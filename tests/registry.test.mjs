@@ -19,7 +19,7 @@ import { REF } from "../scripts/paths.mjs";
 const registry = (fetch = fakeFetch()) => new TrustRegistry({ fetch, bridgeProbe: fieldcraftBridge, callerOrigin: "http://127.0.0.1:8082", href: "http://127.0.0.1:8082/", ledger: new TrustLedger({ store: new ReceiptStore("t", null), key: new LedgerKey(null) }) });
 
 test("the directory indexes every site in the official list, plus the local Fieldcraft peer", async () => {
-  const md = await readFile(path.join(REF, "docs/agentic_websites.md"), "utf8").catch(() => null);
+  const md = REF ? await readFile(path.join(REF, "docs/agentic_websites.md"), "utf8").catch(() => null) : null;
   if (md) assert.equal(DIRECTORY.length, md.split("\n").filter((l) => /^\|\s*https?:\/\//.test(l)).length);
   assert.equal(DIRECTORY_META.count, DIRECTORY.length);
   const r = registry();

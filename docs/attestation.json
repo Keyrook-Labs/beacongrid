@@ -2,14 +2,13 @@
   "type": "agentify-dom/attestation/v1",
   "alg": "ES256",
   "publisher": {
-    "name": "BeaconGrid",
-    "contact": "https://github.com/cognizant-ai-labs/agentic-web"
+    "name": "BeaconGrid (Keyrook Labs)",
+    "contact": "https://github.com/Keyrook-Labs/beacongrid"
   },
   "origins": [
-    "http://127.0.0.1:8082",
-    "http://localhost:8082"
+    "https://keyrook-labs.github.io"
   ],
-  "issuedAt": "2026-12-28T08:40:53.986Z",
+  "issuedAt": "2026-12-28T09:07:39.210Z",
   "publicKeyJwk": {
     "crv": "P-256",
     "kty": "EC",
@@ -20,7 +19,7 @@
   "subjects": [
     {
       "path": "agent-manifest.json",
-      "sha256": "a5ca7526876d938b95f5a3697c64498153d14599e7d865911d0f705d7dd87153"
+      "sha256": "7e0cb596e3cd09469e9e9cc70f75d0afce6b1b244d33a610be70739f85404191"
     },
     {
       "path": "agent-mcp.json",
@@ -28,7 +27,7 @@
     },
     {
       "path": "beacongrid.network.json",
-      "sha256": "614dd5243b7d8e5b4b6364dc02b45dd5420523a7a7da0cd748340755951c9ec3"
+      "sha256": "02b1f17feaf139210ff66c1735746cf85bd1918103317d7e9556c77ab18b4344"
     },
     {
       "path": "bridge/agent-manifest.json",
@@ -47,5 +46,5 @@
       "sha256": "784cfcf0c6fc09c84216cdb50f7050da17308c438dfdc07c55ded1e094c6dce6"
     }
   ],
-  "signature": "Yf41bt5IWzzgit15ViTJMVaG8osn1PuQl7JT1y9F3UsuDUyXoVc2llDiaVRAwroXzTmBF1XaQPh-PZmqMWm2iQ"
+  "signature": "3pGAQHy-4Gr-ezNRZMOS-u_qVXVs7oQJjFQxS0Y6s8RohP3eLmOeMQVOnRfDAgbytIyj0uGy2Pzmdo0cerrObA"
 }

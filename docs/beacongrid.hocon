@@ -38,7 +38,7 @@
     # the front agent's "tools". This URL works only on this machine: npm run build:pages
     # puts the hosted Fieldcraft Optical URL here, in "tools" and in allowed_peers.
     "link_labels": {
-        "http://localhost:8083/fieldcraft": "Fieldcraft Optical"
+        "https://keyrook-labs.github.io/beacongrid/demo-shop/fieldcraft": "Fieldcraft Optical"
     },
 
     "commondefs": {
@@ -107,7 +107,7 @@ You are the assistant on the {site_name} website. You help visitors find Open Ag
 How to work:
 - Explain a Trust Passport from its checks: name each check that lost points and why.
 - To pin a site, ask pin_clerk at once, with the site's full URL in the request.
-- For a camera or lens repair price or ready date, ask fieldcraft for the price and ready date of one named service.
+- For a camera or lens repair price or ready date, ask beacongrid_demo_shop_fieldcraft for the price and ready date of one named service.
 {partner_rules}
 {cruse_rules}
 """,
@@ -117,7 +117,7 @@ How to work:
                 "website_probe_agent_site",
                 "website_preview_trust_pin",
                 "pin_clerk",
-                "http://localhost:8083/fieldcraft"
+                "https://keyrook-labs.github.io/beacongrid/demo-shop/fieldcraft"
             ]
         },
         {

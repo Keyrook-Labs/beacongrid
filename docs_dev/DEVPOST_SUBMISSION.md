@@ -119,7 +119,7 @@ JavaScript (ES modules), Web Crypto (ECDSA P-256, SHA-256), agentify-website run
 
 ## Optional Community Tool, field #29987 (URL to any additional tools or services you built)
 
-`https://github.com/<HACKATHON_GITHUB_USER>/beacongrid/tree/main/packages/agentify-dom`
+`https://github.com/Keyrook-Labs/beacongrid/tree/main/packages/agentify-dom`
 
 ## Optional Community Tool, field #29988 (Description of any additional tools or services you built)
 

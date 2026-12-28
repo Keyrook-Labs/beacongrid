@@ -2,14 +2,14 @@
   "type": "agentify-dom/attestation/v1",
   "alg": "ES256",
   "publisher": {
-    "name": "BeaconGrid",
-    "contact": "https://github.com/cognizant-ai-labs/agentic-web"
+    "name": "BeaconGrid (Keyrook Labs)",
+    "contact": "https://github.com/Keyrook-Labs/beacongrid"
   },
   "origins": [
     "http://127.0.0.1:8082",
     "http://localhost:8082"
   ],
-  "issuedAt": "2026-12-28T08:40:53.432Z",
+  "issuedAt": "2026-12-28T09:07:38.880Z",
   "publicKeyJwk": {
     "crv": "P-256",
     "kty": "EC",
@@ -47,5 +47,5 @@
       "sha256": "784cfcf0c6fc09c84216cdb50f7050da17308c438dfdc07c55ded1e094c6dce6"
     }
   ],
-  "signature": "eoN-YrV73sHGtyV9KOLW-_NkdPmreGotYvFvEHlmSTA_X2tKIivpdLgSt7Tx648D8C5VbLbW3lWm6VmjPJiyNg"
+  "signature": "_I6yZjeNbTG67nJ8Zlzd4Des12Xc_vlxtwJ14U0I9JLF8dumD0PsKt8dhKPkdf8_wR6HImlECmDe7p118dF6iA"
 }
