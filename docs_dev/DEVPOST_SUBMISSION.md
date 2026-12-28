@@ -20,7 +20,7 @@ Find, verify and trust agentic websites, and turn any web page into one, with a 
 - BeaconGrid: `https://keyrook-labs.github.io/beacongrid/`
 - Fieldcraft Optical (separate HTTPS origin peer built with `agentify-dom`): `https://fieldcraft-optical.pages.dev/`
 - Live Trust Passport permalink: `https://keyrook-labs.github.io/beacongrid/?probe=https://fieldcraft-optical.pages.dev/`
-- One-click live peer comparison: `https://keyrook-labs.github.io/beacongrid/?compare=portdesk` (or `?compare=harborquote`)
+- One-click live 3-origin peer comparison: `https://keyrook-labs.github.io/beacongrid/?compare=harborquote` (3 distinct HTTPS origins: `github.io`, `harborquote-peer.pages.dev`, `fieldcraft-optical.pages.dev`) or `?compare=portdesk`
 - Featured peers in the directory: PortDesk `https://keyrook-labs.github.io/portdesk/` and HarborQuote `https://harborquote-peer.pages.dev/`
 - `agentify-dom`: `https://keyrook-labs.github.io/beacongrid/packages/agentify-dom/agentify-dom.js`
 - Source: `https://github.com/Keyrook-Labs/beacongrid`
@@ -72,10 +72,7 @@ and diffs all 11 checks and their security posture: CORS, closed peer policy, th
 each bridge shares, `callerOrigins` scope (what this origin is offered, next to what the
 publisher's signed bridge module declares) and the ECDSA P-256 attestation.
 
-**Bridge latency benchmark.** **Benchmark bridge (3×)** runs three sequential reads over the
-peer's hidden `action-bridge.html` frame and reports min / median / max round trip, the
-answer's size in bytes, and `3/3 OK` when every answer has the same schema. A comparison
-times both peers on one scale.
+**Bridge latency benchmark & compliance audit export.** **Benchmark bridge (3×)** runs three sequential reads over the peer's hidden `action-bridge.html` frame and reports min / median / max round trip, the answer's size in bytes, and `3/3 OK` when every answer has the same schema. A comparison times both peers on one scale. **Export Audit (.md)** and **Export Audit (.json)** download a deterministic, credential-redacted compliance report containing the SHA-256 manifest pin, ECDSA P-256 publisher fingerprint, 11-check breakdown, `callerOrigins` scope, and benchmark numbers.
 
 **Shareable passports.** `?probe=<https://…>` opens the Verifier and probes a site at
 once, so any team can link a live check of its own site:
@@ -118,7 +115,7 @@ networks built with the skill's builder (0 errors, 0 warnings on both), the temp
 grounding and partner rules, a two-agent BeaconGrid network where a clerk alone holds the
 irreversible pin, and BYOK through the runtime (Otari, OpenRouter, OpenAI, Anthropic). The
 registry, prober, comparison, benchmark, ledger, playground generator and ZIP writer are
-DOM-free modules, so 141 `node:test`
+DOM-free modules, so 144 `node:test`
 tests drive the same code the page runs, against the real runtime registry and the real site
 files. Web Crypto does every hash and signature; no third-party script loads.
 

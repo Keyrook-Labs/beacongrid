@@ -165,17 +165,21 @@ export function passportReportText(passport, home = PUBLIC_HOME) {
 }
 
 /**
- * The report's file name: beacongrid-passport-<host>.json, with the path's folders after
- * the host when there are any, so two sites on one host get two names.
+ * A site's address as a file-name part: the host, with the path's folders after it when
+ * there are any, so two sites on one host get two names.
  */
-export function passportFilename(passport) {
+export function siteSlug(address) {
   let label = "site";
   try {
-    const url = new URL(passport.base || passport.input);
+    const url = new URL(address);
     label = `${url.host}${url.pathname}`;
   } catch {
     // Keep "site".
   }
-  const slug = label.toLowerCase().replace(/[^a-z0-9.]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "site";
-  return `beacongrid-passport-${slug}.json`;
+  return label.toLowerCase().replace(/[^a-z0-9.]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "site";
+}
+
+/** The report's file name: beacongrid-passport-<host and folders>.json. */
+export function passportFilename(passport) {
+  return `beacongrid-passport-${siteSlug(passport.base || passport.input)}.json`;
 }

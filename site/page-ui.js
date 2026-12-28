@@ -8,6 +8,7 @@ import { STEPS, journeySteps } from "./journey.js";
 import { PRESETS, buildComparison, presetOf, presetPair, presetsFor, readDeclaredScope, siteName } from "./compare.js";
 import { RUNS, benchmarkBridge, formatBytes, formatMs, sharedScale } from "./bridge-bench.js";
 import { PUBLIC_HOME, badgeMarkdown, parseProbeParam, passportFilename, passportReportText, probePermalink, scoreTone } from "./passport-share.js";
+import { auditFilename, auditJson, auditMarkdown, auditReport } from "./audit-export.js";
 
 export { scoreTone };
 
@@ -133,6 +134,9 @@ export class BeaconUI {
   /** The last bridge test call of each peer in this session: base → {name, ok}. */
   static testCalls = new Map();
   static compareRun = 0;
+  /** Each passport's latest bridge benchmark, and its declared callerOrigins, for the audit export. */
+  static benchmarks = new WeakMap();
+  static scopes = new WeakMap();
 
   static start(App) {
     BeaconUI.App = App;
@@ -488,7 +492,7 @@ export class BeaconUI {
           BeaconUI.noteCall(entry.base, read.name, result.ok);
         } } }, "Test-call bridge"),
       h("button", { type: "button", class: "secondary", id: "insp-bench", disabled: !target, title: target ? `Times ${RUNS} sequential calls of the shared read ${target.name} over one hidden frame` : "Probe first: needs an action bridge that shares a read with this origin",
-        on: { click: (event) => BeaconUI.benchmarkInto(event.currentTarget, bench, entry.base, target) } }, "Benchmark bridge (3×)"),
+        on: { click: (event) => BeaconUI.benchmarkInto(event.currentTarget, bench, p, target) } }, "Benchmark bridge (3×)"),
     );
     const pinRow = h("div", { class: "pin-row" },
       h("button", { type: "button", class: "secondary small", id: "insp-pin", disabled: !p?.ok, title: p?.ok ? "Sign a receipt binding this site to its manifest SHA-256. You confirm first." : "Probe first",
@@ -534,19 +538,20 @@ export class BeaconUI {
     return read ? { url: bridge.url, name: read.name, args: sampleArgs(read.inputSchema) } : null;
   }
 
-  /** Time the read, and count it as the ribbon's test call. */
-  static async runBenchmark(base, target) {
+  /** Time the read, keep it for the audit export, and count it as the ribbon's test call. */
+  static async runBenchmark(passport, target) {
     const result = await benchmarkBridge(target.url, target.name, target.args);
-    BeaconUI.noteCall(base, target.name, result.passed > 0);
+    BeaconUI.benchmarks.set(passport, { ...result, measuredAt: new Date().toISOString() });
+    BeaconUI.noteCall(passport.base, target.name, result.passed > 0);
     return result;
   }
 
-  static async benchmarkInto(button, slot, base, target) {
+  static async benchmarkInto(button, slot, passport, target) {
     button.disabled = true;
     button.textContent = "Timing…";
     slot.hidden = false;
     slot.replaceChildren(h("p", { class: "small muted" }, `Timing ${RUNS} calls of ${target.name} on ${new URL(target.url).origin}…`));
-    const result = await BeaconUI.runBenchmark(base, target);
+    const result = await BeaconUI.runBenchmark(passport, target);
     slot.replaceChildren(BeaconUI.benchReadout(result, sharedScale([result])));
     button.disabled = false;
     button.textContent = "Benchmark bridge (3×)";
@@ -610,6 +615,7 @@ export class BeaconUI {
       const passport = compact.base ? BeaconUI.registry.passportFor(compact.base) : null;
       BeaconUI.reportBase = passport?.base || null;
       if (passport?.base) BeaconUI.focusPeer(passport.base);
+      if (passport) BeaconUI.declaredScope(passport);
       report.replaceChildren(passport ? BeaconUI.fullReport(passport) : h("p", { class: "diag" }, compact.reason || "The probe failed."));
       if (passport?.ok && !$("#panel-verifier").hidden) BeaconUI.syncPermalink(passport.base);
     } finally {
@@ -625,7 +631,7 @@ export class BeaconUI {
         h("div", {}, h("h2", { tabindex: "-1" }, p.brand || p.networkName || hostOf(p.base || p.input)), h("p", { class: "mono muted" }, p.networkUrl || p.base || p.input), p.description ? h("p", { class: "small" }, p.description) : null),
         scoreBlock(p, true),
       ),
-      p.ok ? BeaconUI.shareBar(p) : null,
+      BeaconUI.shareBar(p),
       checkList(p, true),
       h("p", { class: "mono muted small" }, `Probed ${p.probedAt.replace("T", " ").slice(0, 19)} UTC from ${p.callerOrigin}. Weights add to 100; an unchecked item earns nothing.`),
     );
@@ -663,31 +669,61 @@ export class BeaconUI {
     history.replaceState(null, "", `${link.pathname}${link.search}#verifier`);
   }
 
-  /** Under the score: copy a README badge, or download the passport as JSON. */
+  /** A button's label for a moment after it acts. */
+  static flash(button, text, label) {
+    button.textContent = text;
+    clearTimeout(button.flashTimer);
+    button.flashTimer = setTimeout(() => { button.textContent = label; }, 1600);
+  }
+
+  /** The callerOrigins a probed site's bridge module declares, read once per probe. */
+  static declaredScope(passport) {
+    if (!BeaconUI.scopes.has(passport)) BeaconUI.scopes.set(passport, readDeclaredScope(passport));
+    return BeaconUI.scopes.get(passport);
+  }
+
+  /** Export Audit (.md) and (.json) of one probed passport, or of two compared. */
+  static auditButtons(passports, status, preset = null) {
+    return ["md", "json"].map((ext) => {
+      const label = `Export Audit (.${ext})`;
+      const what = passports.length > 1 ? "Side-by-side compliance report" : "Compliance report";
+      const button = h("button", { type: "button", class: "secondary small", "data-audit": ext, title: `${what} as ${ext === "md" ? "Markdown" : "JSON"}: score, tier, digests, 11 checks, bridge scope and any benchmark run here`, on: { click: async () => {
+        try {
+          const report = auditReport({ passports, declared: await Promise.all(passports.map((p) => BeaconUI.declaredScope(p))), benchmarks: passports.map((p) => BeaconUI.benchmarks.get(p) || null), home: BeaconUI.home(), preset });
+          const name = auditFilename(report, ext);
+          BeaconUI.download(name, ext === "md" ? auditMarkdown(report) : auditJson(report), ext === "md" ? "text/markdown;charset=utf-8" : "application/json");
+          BeaconUI.flash(button, "Downloaded ✓", label);
+          status.textContent = `Saved ${name}.`;
+        } catch (error) {
+          status.textContent = `The export failed: ${error.message}`;
+        }
+      } } }, label);
+      return button;
+    });
+  }
+
+  /** Under the score: copy a README badge, or download the passport or the audit. A site that could not be read has only the audit. */
   static shareBar(p) {
+    const status = h("span", { class: "share-status small", role: "status", "aria-live": "polite" });
+    if (!p.ok) return h("div", { class: "share-bar" }, BeaconUI.auditButtons([p], status), status);
     const home = BeaconUI.home();
     const markdown = badgeMarkdown(p, home);
-    const status = h("span", { class: "share-status small", role: "status", "aria-live": "polite" });
-    const flash = (button, text, label) => {
-      button.textContent = text;
-      clearTimeout(button.flashTimer);
-      button.flashTimer = setTimeout(() => { button.textContent = label; }, 1600);
-    };
     const copy = h("button", { type: "button", class: "secondary small", id: "share-badge", title: markdown, on: { click: async () => {
       const ok = await BeaconUI.copyText(markdown);
-      flash(copy, ok ? "Copied ✓" : "Copy failed", "Copy README Badge");
+      BeaconUI.flash(copy, ok ? "Copied ✓" : "Copy failed", "Copy README Badge");
       status.textContent = ok ? "Badge Markdown copied to the clipboard." : "The browser refused the clipboard. Select the link text instead.";
     } } }, "Copy README Badge");
     const exportJson = h("button", { type: "button", class: "secondary small", id: "share-json", on: { click: () => {
       const name = passportFilename(p);
       BeaconUI.download(name, passportReportText(p, home), "application/json");
-      flash(exportJson, "Downloaded ✓", "Export Passport JSON");
+      BeaconUI.flash(exportJson, "Downloaded ✓", "Export Passport JSON");
       status.textContent = `Saved ${name}.`;
     } } }, "Export Passport JSON");
     const permalink = probePermalink(p.base, home);
     return h("div", { class: "share-bar" },
       copy,
       exportJson,
+      BeaconUI.auditButtons([p], status),
       h("a", { class: "share-link mono", href: permalink, title: "Permalink: opens BeaconGrid's verifier and probes this site" }, permalink.replace(/^https?:\/\//, "")),
       status,
     );
@@ -733,7 +769,7 @@ export class BeaconUI {
       const bench = h("button", { type: "button", class: "secondary small", id: "report-bench", title: `Times ${RUNS} sequential calls of ${target.name}, with the arguments below`, on: { click: () => {
         let args;
         try { args = JSON.parse(targetArgs.value || "{}"); } catch { slot.hidden = false; slot.replaceChildren(h("p", { class: "diag" }, "Arguments must be JSON.")); return; }
-        BeaconUI.benchmarkInto(bench, slot, p.base, { ...target, args });
+        BeaconUI.benchmarkInto(bench, slot, p, { ...target, args });
       } } }, "Benchmark bridge (3×)");
       block.replaceChildren(h("div", { class: "block-head" }, h("h3", {}, "Action bridge"), bench), slot);
     }
@@ -1006,7 +1042,7 @@ export class BeaconUI {
       if (failed) out.replaceChildren(refuse(failed.reason || "The probe failed."));
       else if (passports[0].base === passports[1].base) out.replaceChildren(refuse("Both addresses are the same site. Choose two different peers."));
       else {
-        const declared = await Promise.all(passports.map((p) => readDeclaredScope(p)));
+        const declared = await Promise.all(passports.map((p) => BeaconUI.declaredScope(p)));
         if (run !== BeaconUI.compareRun) return;
         out.replaceChildren(BeaconUI.comparisonView(buildComparison(...passports, { declared }), passports));
       }
@@ -1029,7 +1065,7 @@ export class BeaconUI {
     for (const [i, target] of targets.entries()) {
       if (!target) continue;
       cells[i].replaceChildren(h("p", { class: "small muted" }, `Timing ${RUNS} calls of ${target.name}…`));
-      results[i] = await BeaconUI.runBenchmark(passports[i].base, target);
+      results[i] = await BeaconUI.runBenchmark(passports[i], target);
       if (run !== BeaconUI.compareRun) return;
       const end = sharedScale(results);
       results.forEach((result, j) => cells[j].replaceChildren(BeaconUI.benchReadout(result, end)));
@@ -1072,6 +1108,8 @@ export class BeaconUI {
     const cells = targets.map((target, i) => h("div", { class: "bench-side", "data-bench": i ? "b" : "a" },
       h("p", { class: "small muted" }, target ? [h("code", {}, target.name), ` · ${RUNS} calls over its hidden bridge frame, not timed yet`] : "No shared read to time.")));
     const benchButton = h("button", { type: "button", class: "small", id: "compare-bench", disabled: !targets.some(Boolean), on: { click: () => BeaconUI.benchmarkPair(passports, targets, cells, benchButton) } }, "Run 3-Call Bridge Benchmark");
+    const saved = h("span", { class: "visually-hidden", role: "status", "aria-live": "polite" });
+    const preset = presetOf(passports[0].input, passports[1].input, localPeerBase(location.href));
     return h("div", { class: "compare" },
       h("div", { class: "compare-head sheet" },
         peer("a", passports[0]),
@@ -1079,7 +1117,8 @@ export class BeaconUI {
           h("span", { class: "vs", "aria-hidden": "true" }, "vs"),
           h("p", {}, cmp.verdict),
           h("span", { class: "mono muted", title: `Probed from ${passports[0].callerOrigin}` }, `Both probed live ${cmp.a.probedAt.slice(11, 19)} UTC`),
-          benchButton,
+          h("div", { class: "verdict-actions" }, benchButton, BeaconUI.auditButtons(passports, saved, preset)),
+          saved,
         ),
         peer("b", passports[1]),
         h("div", { class: "compare-bench", "aria-live": "polite" }, cells),

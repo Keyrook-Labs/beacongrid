@@ -4,20 +4,16 @@
 import { canonicalJson, generateSigningKeys, keyFingerprint, publicJwk, sha256Hex, signPayload, verifyPayload } from "./lib/agentify-dom.js";
 import { DIRECTORY, DIRECTORY_META, FEATURED, FEATURED_META } from "./directory-data.js";
 import { compactPassport, probeSite } from "./verifier.js";
+import { PARTNER_BASE } from "./partner-config.js";
 
 export const CATEGORIES = ["Trust & Safety", "Discovery & Directory", "Developer Tools", "Money & Commerce", "Learning & Research", "Civic & Legal", "Health & Care", "Travel & Local", "Work & Productivity", "Media & Culture", "Other"];
 export const SNAPSHOT_TIERS = ["reachable", "cors-missing", "unreachable", "invalid", "local-peer"];
 export const RECEIPT_TYPE = "beacongrid/trust-pin/v1";
 const MIN_PIN_SCORE = 40;
 
-/** Where the Fieldcraft Optical demo peer lives, from the page's own address. */
+/** Where the Fieldcraft Optical demo peer lives: its own origin, or beside this page. */
 export function localPeerBase(href = globalThis.location?.href) {
-  const override = typeof document !== "undefined"
-    ? document.querySelector?.('meta[name="beacongrid-partner-url"]')?.getAttribute("content")
-    : null;
-  if (override && href && !/^http:\/\/(127\.0\.0\.1|localhost):8082\b/.test(href)) {
-    return override.endsWith("/") ? override : `${override}/`;
-  }
+  if (PARTNER_BASE) return PARTNER_BASE;
   if (!href) return "http://localhost:8083/";
   const url = new URL(href);
   if (url.port === "8082") return `${url.protocol}//localhost:8083/`;

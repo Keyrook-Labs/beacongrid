@@ -33,7 +33,8 @@ export const TIERS = Object.freeze({
 });
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
-const SECRET = /\b(sk-(?:or-v1-|ant-|proj-)?[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|ghp_[A-Za-z0-9]{30,}|xox[bp]-[A-Za-z0-9-]{12,})|"(?:api_?key|secret|password|token)"\s*:\s*"[^"]{8,}"/i;
+/** A value that looks like a credential: scored here, and redacted from audit exports. */
+export const SECRET = /\b(sk-(?:or-v1-|ant-|proj-)?[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|ghp_[A-Za-z0-9]{30,}|xox[bp]-[A-Za-z0-9-]{12,})|"(?:api_?key|secret|password|token)"\s*:\s*"[^"]{8,}"/i;
 const TIMEOUT_MS = 8000;
 
 /**

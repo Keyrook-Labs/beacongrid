@@ -9,14 +9,14 @@
 // runtime/sandbox-worker.js gets the worker Content-Security-Policy. Nothing is cached and
 // nothing blocks framing, so other sites can load bridge/action-bridge.html.
 //
-// BeaconGrid's page expects Fieldcraft on port 8083. On any other pair of ports the server
-// adds a beacongrid-partner-url meta tag to BeaconGrid's index.html, so the page finds it.
+// BeaconGrid expects Fieldcraft on port 8083. On any other pair of ports the server serves a
+// partner-config.js that names it, so BeaconGrid's page and action bridge both find it.
 //
 // Usage: node scripts/serve.mjs [--beacongrid-port 8082] [--fieldcraft-port 8083]
 import { readFile, realpath, stat } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
-import { ROOT } from "./paths.mjs";
+import { ROOT, partnerConfigModule } from "./paths.mjs";
 
 const TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -37,7 +37,7 @@ const WORKER_CSP = "default-src 'none'; script-src blob:; connect-src 'none'; wo
  * Create a static server for one folder.
  *
  * :param folder: The site folder.
- * :param options: {partnerUrl}, named in a meta tag in the folder's index.html.
+ * :param options: {partnerUrl}, served as the folder's partner-config.js.
  * :return: The http.Server (not listening yet).
  */
 export function siteServer(folder, { partnerUrl = null } = {}) {
@@ -62,7 +62,7 @@ export function siteServer(folder, { partnerUrl = null } = {}) {
       const real = await realpath(file);
       if (real !== root && !real.startsWith(`${root}${path.sep}`)) throw Object.assign(new Error("outside"), { code: "ENOENT" });
       let body = await readFile(real);
-      if (partnerUrl && real === path.join(root, "index.html")) body = Buffer.from(body.toString("utf8").replace("</head>", `  <meta name="beacongrid-partner-url" content="${partnerUrl}">\n  </head>`));
+      if (partnerUrl && real === path.join(root, "partner-config.js")) body = Buffer.from(partnerConfigModule(partnerUrl));
       const type = TYPES[path.extname(real).toLowerCase()] || "application/octet-stream";
       if (real.endsWith(`${path.sep}runtime${path.sep}sandbox-worker.js`)) headers["Content-Security-Policy"] = WORKER_CSP;
       response.writeHead(200, { ...headers, "Content-Type": type, "Content-Length": body.length });

@@ -11,13 +11,14 @@
 // localhost partner URL, which works only on this machine, and says so.
 //
 // Set PARTNER_URL to Fieldcraft Optical's own hosted folder (its separate origin), such as
-// https://fieldcraft-optical.pages.dev/, when it is not served from docs/demo-shop/.
+// https://fieldcraft-optical.pages.dev/, when it is not served from docs/demo-shop/. The
+// build writes it to docs/partner-config.js, which the directory and the bridge both read.
 //
 // Usage: PAGES_URL=https://you.github.io/beacongrid/ [PARTNER_URL=https://...] node scripts/build-pages.mjs
 import { spawnSync } from "node:child_process";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { ROOT, SITES } from "./paths.mjs";
+import { ROOT, SITES, partnerConfigModule } from "./paths.mjs";
 import { runBuilder } from "./build-networks.mjs";
 import { signSite } from "./sign-attestations.mjs";
 
@@ -91,11 +92,7 @@ if (partnerTarget) {
   manifest.allowed_peers = [partnerTarget.origin];
   await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
   await writeFile(hoconPath, hocon);
-  if (partnerBaseUrl) {
-    const htmlPath = path.join(DOCS, "index.html");
-    const html = await readFile(htmlPath, "utf8");
-    await writeFile(htmlPath, html.replace("</head>", `    <meta name="beacongrid-partner-url" content="${partnerBaseUrl.href}">\n  </head>`));
-  }
+  if (partnerBaseUrl) await writeFile(path.join(DOCS, "partner-config.js"), partnerConfigModule(partnerBaseUrl.href));
   // The partner tool's name comes from the URL's path; ask the builder, then use it in the
   // "How to work" line so the instructions say when to call it.
   const first = runBuilder(docsSites[0]);

@@ -23,15 +23,11 @@ Below BeaconGrid's tabs, a four-step **trust workflow** ribbon (select peer → 
 probe → test-call bridge → pin signed receipt) shows where the focused peer stands and jumps to
 each step. It steps aside while two peers are compared.
 
-## New in v1.5
+## New in v1.6
 
-- **Compare Live Peers in one click:** [PortDesk or HarborQuote against Fieldcraft
-  Optical](#compare-two-live-peers), with the actions each bridge shares and its
-  `callerOrigins` scope side by side.
-- **[3-call bridge benchmark](#bridge-latency-benchmark):** min / median / max round trip,
-  answer size in bytes and schema parity over the peer's hidden bridge frame.
-- **[Download .zip](#playground-templates):** a ready-to-unzip Open Agentic Website scaffold
-  from the `agentify-dom` playground, written by a dependency-free ZIP encoder.
+- **One-click Enterprise Trust Audit Export (`.md` & `.json`):** Export a redacted, deterministic compliance report from any single-peer Trust Passport or side-by-side comparison — including SHA-256 manifest pin, ECDSA P-256 publisher fingerprint, 11-check breakdown, shared bridge actions, `callerOrigins` scope, and 3× latency benchmark metrics.
+- **True 3-origin hosted directory & bridge parity (`partner-config.js`):** Hosted BeaconGrid (`github.io`) now resolves Fieldcraft Optical to `https://fieldcraft-optical.pages.dev/` everywhere — UI directory, local actions, presets, and cross-origin bridge queries — and highlights true 3-origin comparison (`?compare=harborquote`: `github.io` probing `harborquote-peer.pages.dev` vs `fieldcraft-optical.pages.dev`).
+- **Compare Live Peers, 3-call bridge benchmark & `.zip` export (from v1.5):** [PortDesk or HarborQuote against Fieldcraft Optical](#compare-two-live-peers), [min / median / max round-trip benchmark](#bridge-latency-benchmark), and [Download .zip](#playground-templates) dependency-free scaffold export.
 
 ![BeaconGrid directory with the ecosystem strip and a live Trust Passport for Fieldcraft Optical](docs_dev/screenshot-beacongrid.png)
 
@@ -172,7 +168,7 @@ Node 22 or newer. From this folder:
 npm install            # esbuild only, to minify agentify-dom (dev dependency)
 npm run build:networks # build agentify-dom, run the official builder on both sites, sign both
 npm run serve          # BeaconGrid http://127.0.0.1:8082 · Fieldcraft http://localhost:8083
-npm test               # 141 node:test tests
+npm test               # 144 node:test tests
 npm run verify         # library check + builder --check on both sites + tests
 ```
 

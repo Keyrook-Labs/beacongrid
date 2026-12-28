@@ -175,6 +175,9 @@ const POSTURE = [
   ["attestation", "ECDSA P-256 attestation", attestation],
 ];
 
+/** One passport's security posture, by row id: {summary, detail, tone, full} each. */
+export const postureOf = (p, declared) => Object.fromEntries(POSTURE.map(([id, , read]) => [id, read(p, declared)]));
+
 /** The name a comparison shows for a passport. */
 export function siteName(p) {
   if (p.brand || p.networkName) return p.brand || p.networkName;

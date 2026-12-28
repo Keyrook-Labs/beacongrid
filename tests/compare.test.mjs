@@ -90,42 +90,39 @@ test("a preset puts the featured peer first and the local Fieldcraft second in d
   assert.deepEqual(presetsFor("https://other.example/", local), []);
 });
 
-test("on other ports the dev server names the local Fieldcraft, and the preset uses it", async () => {
+test("on other ports the dev server serves partner-config.js naming local Fieldcraft", async () => {
   const served = async (options) => {
     const server = siteServer(path.join(ROOT, "site"), options);
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     try {
-      return await (await fetch(`http://127.0.0.1:${server.address().port}/`)).text();
+      return await (await fetch(`http://127.0.0.1:${server.address().port}/partner-config.js`)).text();
     } finally {
       server.closeAllConnections();
       server.close();
     }
   };
-  const page = await served({ partnerUrl: "http://localhost:18113/" });
-  const partner = page.match(/<meta name="beacongrid-partner-url" content="([^"]+)">/)?.[1];
-  assert.equal(partner, "http://localhost:18113/");
-  assert.doesNotMatch(await served(), /beacongrid-partner-url/, "the default ports need no tag");
-  const before = globalThis.document;
-  globalThis.document = { querySelector: () => ({ getAttribute: () => partner }) };
-  try {
-    assert.equal(presetPair("portdesk", localPeerBase("http://127.0.0.1:18112/")).b, "http://localhost:18113/");
-  } finally {
-    globalThis.document = before;
-  }
+  const custom = await served({ partnerUrl: "http://localhost:18113/" });
+  assert.match(custom, /export const PARTNER_BASE = "http:\/\/localhost:18113\/";/);
+  const fallback = await served();
+  assert.match(fallback, /export const PARTNER_BASE = null;/, "the default ports keep PARTNER_BASE = null");
+  assert.equal(presetPair("portdesk", "http://localhost:18113/").b, "http://localhost:18113/");
+  assert.equal(presetPair("harborquote", "http://localhost:18113/").b, "http://localhost:18113/");
 });
 
-const hostedPage = await readText("docs/index.html");
-const hostedPartner = hostedPage.match(/<meta name="beacongrid-partner-url" content="([^"]+)">/)?.[1];
+const hostedPartnerModule = await readText("docs/partner-config.js").catch(() => "");
+const hostedPartner = hostedPartnerModule.match(/PARTNER_BASE\s*=\s*"([^"]+)"/)?.[1] || null;
 
-test("on the hosted site a preset compares both peers over HTTPS", { skip: !hostedPartner && "docs/ was built without PARTNER_URL" }, () => {
-  const before = globalThis.document;
-  globalThis.document = { querySelector: (selector) => (selector.includes("beacongrid-partner-url") ? { getAttribute: () => hostedPartner } : null) };
-  try {
-    const fieldcraft = localPeerBase("https://keyrook-labs.github.io/beacongrid/");
-    assert.deepEqual([presetPair("portdesk", fieldcraft).a, presetPair("portdesk", fieldcraft).b], ["https://keyrook-labs.github.io/portdesk/", "https://fieldcraft-optical.pages.dev/"]);
-  } finally {
-    globalThis.document = before;
-  }
+test("on the hosted site, directory, presets, and bridge all resolve Fieldcraft to pages.dev (never /demo-shop/)", { skip: !hostedPartner && "docs/ was built without PARTNER_URL" }, async () => {
+  assert.equal(hostedPartner, "https://fieldcraft-optical.pages.dev/");
+  const hostedCore = await import(`../docs/registry-core.js?v=${Date.now()}`);
+  const fieldcraft = hostedCore.localPeerBase("https://keyrook-labs.github.io/beacongrid/bridge/action-bridge.html");
+  assert.equal(fieldcraft, "https://fieldcraft-optical.pages.dev/");
+  assert.doesNotMatch(fieldcraft, /\/demo-shop\//);
+  assert.deepEqual([presetPair("portdesk", fieldcraft).a, presetPair("portdesk", fieldcraft).b], ["https://keyrook-labs.github.io/portdesk/", "https://fieldcraft-optical.pages.dev/"]);
+  assert.deepEqual([presetPair("harborquote", fieldcraft).a, presetPair("harborquote", fieldcraft).b], ["https://harborquote-peer.pages.dev/", "https://fieldcraft-optical.pages.dev/"]);
+  const reg = new hostedCore.TrustRegistry({ href: "https://keyrook-labs.github.io/beacongrid/bridge/action-bridge.html" });
+  const hit = reg.search({ query: "Fieldcraft" }).results.find((s) => s.id === "fieldcraft-optical");
+  assert.equal(hit?.url, "https://fieldcraft-optical.pages.dev/");
 });
 
 test("declaredCallerOrigins reads inline, const and static arrays, and gives up on anything else", () => {
