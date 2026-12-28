@@ -8,7 +8,7 @@
   "origins": [
     "https://keyrook-labs.github.io"
   ],
-  "issuedAt": "2026-12-28T09:33:37.941Z",
+  "issuedAt": "2026-12-28T10:04:41.603Z",
   "publicKeyJwk": {
     "crv": "P-256",
     "kty": "EC",
@@ -35,7 +35,7 @@
     },
     {
       "path": "bridge/bridge-actions.js",
-      "sha256": "572f1435f48be3bb6b5bdec1da09ae90129a66356fdf38a08fbcff3f0bb01077"
+      "sha256": "c7d878db835565214991121636974a44642d2ea7832beef1ce590998a45752a7"
     },
     {
       "path": "links.json",
@@ -43,8 +43,8 @@
     },
     {
       "path": "site-actions.js",
-      "sha256": "784cfcf0c6fc09c84216cdb50f7050da17308c438dfdc07c55ded1e094c6dce6"
+      "sha256": "9954edc60f2b775ee9a49205484cff77a4c75023583da5f8c0de3217aad09c0b"
     }
   ],
-  "signature": "R9l26GhKKfy9L6iiprHbJ39ZwoOUD2kwnEyX2uZ6V1KlJhbiAYwCODzP0qA97BQ0f5-cxnJ3yB3vQy3QnZBDWw"
+  "signature": "voKGz7HjHz8I8lqhV0smQM0eUfjTA3osf3QKBOShDLF6YUrPGOeBNDgt1phdiloawffH0ezTMp0_eaXiOG8dng"
 }

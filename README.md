@@ -9,7 +9,7 @@ working system:
 
 | Prompt | What BeaconGrid ships |
 | --- | --- |
-| A directory or discovery agent that lets agents find each other | A directory of all 358 sites in the official [`agentic_websites.md`](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/agentic_websites.md), searchable by words, declared action, category and "callable by peers", and **itself callable by other agentic sites** through its action bridge (`search_agent_directory`, `get_registry_state`, `callerOrigins: ["*"]`) |
+| A directory or discovery agent that lets agents find each other | A directory of all 358 sites in the official [`agentic_websites.md`](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/agentic_websites.md) plus our live peers (Fieldcraft Optical, PortDesk, HarborQuote), searchable by words, declared action, category and "callable by peers", and **itself callable by other agentic sites** through its action bridge (`search_agent_directory`, `get_registry_state`, `callerOrigins: ["*"]`) |
 | A trust or identity component that lets agents verify who they're talking to | A browser-side prober that reads a site's public agent files, asks its action bridge what it shares, verifies an **ECDSA P-256 publisher attestation**, and scores a transparent **Trust Passport (0–100)** with a SHA-256 manifest pin; plus a signed, append-only **Trusted Peers Ledger** |
 | A reusable JavaScript library that turns any web page into an agent | [`packages/agentify-dom`](packages/agentify-dom/): 14,996 bytes, zero dependencies. `data-oaw-*` attributes or JS specs become runtime actions with schema, refusals, version and total guards, attestation signing and a scaffold that passes the official `build_network.mjs` with 0 errors and 0 warnings |
 
@@ -18,6 +18,38 @@ with `agentify-dom`. BeaconGrid's agent can probe it, pin it and ask it for a qu
 Fieldcraft's bridge lets any site on the web ask it for prices and turnaround.
 
 ![BeaconGrid directory with a live Trust Passport for Fieldcraft Optical](docs_dev/screenshot-beacongrid.png)
+
+## Trust Passport permalink and README badge
+
+Any team can link straight to a live probe of its own site:
+
+```text
+https://keyrook-labs.github.io/beacongrid/?probe=https://fieldcraft-optical.pages.dev/
+```
+
+`?probe=<url>` opens the Verifier, fills in the URL and runs the 11-check probe from the
+visitor's browser. Only `https://` URLs are probed from a link (`http://` only on
+localhost); `javascript:`, `data:` and every other scheme are refused with a message.
+
+When the passport is done, two buttons sit under the score:
+
+- **Copy README Badge** copies a Shields.io badge linked to the permalink:
+
+  [![BeaconGrid Trust](https://img.shields.io/badge/BeaconGrid-100%2F100%20Attested-10b981?style=flat-square)](https://keyrook-labs.github.io/beacongrid/?probe=https://fieldcraft-optical.pages.dev/)
+
+  ```md
+  [![BeaconGrid Trust](https://img.shields.io/badge/BeaconGrid-100%2F100%20Attested-10b981?style=flat-square)](https://keyrook-labs.github.io/beacongrid/?probe=https://fieldcraft-optical.pages.dev/)
+  ```
+
+- **Export Passport JSON** downloads `beacongrid-passport-<host>.json`
+  (`beacongrid/trust-passport-report/v1`): origin, UTC probe time, manifest and network
+  SHA-256, attestation status, score as `X/100`, tier, all 11 checks, blockers, permalink.
+  The same probe always gives the same bytes.
+
+The badge shows the score of the probe you copied it from; anyone who clicks it gets a
+fresh live probe. The logic is in `site/passport-share.js` (no DOM, tested in Node).
+
+![Verifier: a 100/100 Attested live passport for Fieldcraft Optical with the badge copied](docs_dev/screenshot-verifier.png)
 
 ![Fieldcraft Optical, built with agentify-dom](docs_dev/screenshot-fieldcraft.png)
 
@@ -29,7 +61,7 @@ Node 22 or newer. From this folder:
 npm install            # esbuild only, to minify agentify-dom (dev dependency)
 npm run build:networks # build agentify-dom, run the official builder on both sites, sign both
 npm run serve          # BeaconGrid http://127.0.0.1:8082 · Fieldcraft http://localhost:8083
-npm test               # 77 node:test tests
+npm test               # 85 node:test tests
 npm run verify         # library check + builder --check on both sites + tests
 ```
 
@@ -67,8 +99,10 @@ site/                      BeaconGrid (network: beacongrid)
   page-ui.js               directory, verifier report, ledger UI (textContent only)
   registry-core.js         directory search, probes, pins, the signed ledger (no DOM)
   verifier.js              the live prober and Trust Passport scorer (no DOM)
-  directory-data.js        snapshot of the 358 listed sites (scripts/snapshot-directory.mjs)
-  action-specs.js          action schemas shared by the page and the bridge
+  directory-data.js        snapshot of the 358 listed sites + featured peers (scripts/snapshot-directory.mjs)
+  shared-reads.js          the two reads the bridge shares: schemas + availability "bridge", callerOrigins ["*"]
+  action-specs.js          every action's schema for the page (all local-only)
+  passport-share.js        ?probe= validation, README badge, passport JSON report (no DOM)
   site-actions.js          registers the 5 page actions
   bridge/bridge-actions.js the 2 reads shared with every site
   playground.js            agentify-dom playground
@@ -187,14 +221,19 @@ attestation on load, as any other site can.
 
 ```sh
 PAGES_URL=https://<you>.github.io/<repo>/ npm run build:pages
+# Fieldcraft on its own origin, as the live demo does:
+PAGES_URL=https://keyrook-labs.github.io/beacongrid/ PARTNER_URL=https://fieldcraft-optical.pages.dev/ npm run build:pages
 ```
 
 writes `docs/` (BeaconGrid at `docs/index.html`, Fieldcraft at `docs/demo-shop/`, the
 library at `docs/packages/agentify-dom/`, `docs/.nojekyll` so `.well-known/` is
 published), points the partner tool, its label and `allowed_peers` at the hosted
-Fieldcraft, rebuilds both networks with the official builder and signs both attestations
-for the hosted origin. Without `PAGES_URL`, the copy keeps the localhost partner and
-prints a warning. The `docs/` in this repository was built without it.
+Fieldcraft (`PARTNER_URL` when it has its own origin), rebuilds both networks with the
+official builder and signs both attestations for the hosted origin. It also names
+`PAGES_URL` in a `beacongrid-public-url` meta tag, so badges and `?probe=` permalinks
+point at the hosted BeaconGrid. Without `PAGES_URL`, the copy keeps the localhost partner
+and prints a warning. The `docs/` in this repository was built with the two-origin command
+above.
 
 GitHub Pages sends `Access-Control-Allow-Origin: *` on every file and does not block
 framing, which is what the public files and `bridge/` need. On other hosts, follow
@@ -208,6 +247,10 @@ for the [NANDA Index](https://nandaindex.org/) or a pull request to `agentic_web
 
 - Snapshot facts (358 sites) were read once from Node on 2026-12-28, so the CORS column
   there reflects the header, not a browser read. **Probe live** re-checks from the browser.
+- PortDesk and HarborQuote are **featured peers**: Keyrook Labs sites that are not on the
+  official list. `npm run snapshot -- --featured` probes their live `agent-manifest.json`
+  and bridge manifest from Node and keeps the official entries as they are; they are
+  tagged "featured" in the list and in search results.
 - Categories are assigned by keyword scoring and are marked "(auto)".
 - A Trust Passport checks published files and shared actions. It cannot tell whether an
   agent's instructions are honest; the agent says so.

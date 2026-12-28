@@ -2,7 +2,7 @@
 // No DOM. The page (app.js), the site actions and the action bridge all use this class, and
 // the Node tests drive it with a fake fetch.
 import { canonicalJson, generateSigningKeys, keyFingerprint, publicJwk, sha256Hex, signPayload, verifyPayload } from "./lib/agentify-dom.js";
-import { DIRECTORY, DIRECTORY_META } from "./directory-data.js";
+import { DIRECTORY, DIRECTORY_META, FEATURED, FEATURED_META } from "./directory-data.js";
 import { compactPassport, probeSite } from "./verifier.js";
 
 export const CATEGORIES = ["Trust & Safety", "Discovery & Directory", "Developer Tools", "Money & Commerce", "Learning & Research", "Civic & Legal", "Health & Care", "Travel & Local", "Work & Productivity", "Media & Culture", "Other"];
@@ -48,6 +48,13 @@ export function snapshotTier(entry) {
   return "unreachable";
 }
 
+/** Sort order: local and featured peers, then peer-callable, reachable, the rest. */
+export function rank(entry) {
+  if (entry.local) return 0;
+  if (entry.featured) return 1;
+  return snapshotTier(entry) === "reachable" ? (entry.snapshot.bridgeShares ? 2 : 3) : 4;
+}
+
 /** A directory entry as search results show it: small, with derived URLs. */
 export function entryView(entry) {
   const snap = entry.snapshot || {};
@@ -61,6 +68,7 @@ export function entryView(entry) {
     manifestUrl: new URL("agent-manifest.json", entry.base).href,
     declaredActions: (snap.agentTools || []).slice(0, 8),
     callableByPeers: snap.bridgeShares === true,
+    listing: entry.local ? "ships with BeaconGrid" : entry.featured ? "featured peer (not on the official list)" : "official list",
     description: entry.description,
   };
 }
@@ -199,7 +207,7 @@ export class TrustRegistry {
   constructor({ fetch, bridgeProbe, callerOrigin, ledger = new TrustLedger(), entries, now = () => new Date(), href } = {}) {
     this.probeOptions = { fetch, bridgeProbe, callerOrigin, now };
     this.ledger = ledger;
-    this.entries = entries || [...localPeers(href), ...DIRECTORY];
+    this.entries = entries || [...localPeers(href), ...FEATURED, ...DIRECTORY];
     this.now = now;
     this.diagnostics = [];
     this.passports = new Map();
@@ -242,8 +250,7 @@ export class TrustRegistry {
       const haystack = `${entry.name} ${entry.description} ${entry.category} ${entry.url} ${(snap.agentTools || []).join(" ")}`.toLowerCase();
       return words.every((w) => haystack.includes(w));
     });
-    // Sites that can be called and were reachable come first, then by name.
-    const rank = (e) => (e.local ? 0 : snapshotTier(e) === "reachable" ? (e.snapshot.bridgeShares ? 1 : 2) : 3);
+    // BeaconGrid's own peers first, then sites that can be called and were reachable, then by name.
     matches.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
     const shown = matches.slice(0, Math.max(1, Math.min(25, limit)));
     return { ok: true, total: matches.length, shown: shown.length, snapshotAt: DIRECTORY_META.snapshotAt, results: shown.map(entryView) };
@@ -259,7 +266,7 @@ export class TrustRegistry {
       categories[e.category] = (categories[e.category] || 0) + 1;
       if (e.snapshot?.bridgeShares) callable++;
     }
-    return { indexed: this.entries.length, callableByPeers: callable, tiers, categories, source: DIRECTORY_META.source, snapshotAt: DIRECTORY_META.snapshotAt };
+    return { indexed: this.entries.length, official: this.entries.filter((e) => !e.local && !e.featured).length, featured: this.entries.filter((e) => e.featured).length, callableByPeers: callable, tiers, categories, source: DIRECTORY_META.source, snapshotAt: DIRECTORY_META.snapshotAt };
   }
 
   /** The registry's state: directory summary, trust pins, recent probe diagnostics. */
@@ -289,7 +296,7 @@ export class TrustRegistry {
     if (source === "snapshot") {
       const entry = this.findEntry(url) || this.findEntry(normalizeBase(url));
       if (!entry) return { ok: false, field: "url", reason: `${url} is not in the directory. Probe it live instead.` };
-      return { ok: true, source: "snapshot", snapshotAt: entry.local ? null : DIRECTORY_META.snapshotAt, entry: entryView(entry), snapshot: entry.snapshot, note: "Snapshot facts were read once from Node, not from a browser. Probe live for a scored Trust Passport." };
+      return { ok: true, source: "snapshot", snapshotAt: entry.local ? null : entry.featured ? FEATURED_META.snapshotAt : DIRECTORY_META.snapshotAt, entry: entryView(entry), snapshot: entry.snapshot, note: "Snapshot facts were read once from Node, not from a browser. Probe live for a scored Trust Passport." };
     }
     const passport = await probeSite(url, this.probeOptions);
     if (passport.base) this.passports.set(passport.base, passport);

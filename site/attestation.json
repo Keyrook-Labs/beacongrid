@@ -9,7 +9,7 @@
     "http://127.0.0.1:8082",
     "http://localhost:8082"
   ],
-  "issuedAt": "2026-12-28T09:33:37.608Z",
+  "issuedAt": "2026-12-28T10:04:41.184Z",
   "publicKeyJwk": {
     "crv": "P-256",
     "kty": "EC",
@@ -36,7 +36,7 @@
     },
     {
       "path": "bridge/bridge-actions.js",
-      "sha256": "572f1435f48be3bb6b5bdec1da09ae90129a66356fdf38a08fbcff3f0bb01077"
+      "sha256": "c7d878db835565214991121636974a44642d2ea7832beef1ce590998a45752a7"
     },
     {
       "path": "links.json",
@@ -44,8 +44,8 @@
     },
     {
       "path": "site-actions.js",
-      "sha256": "784cfcf0c6fc09c84216cdb50f7050da17308c438dfdc07c55ded1e094c6dce6"
+      "sha256": "9954edc60f2b775ee9a49205484cff77a4c75023583da5f8c0de3217aad09c0b"
     }
   ],
-  "signature": "UFgFsBkPgsKZNnECBSMiw2s6BwWvL-OudTfvdpVfNZuGFya-e1qweTRITvgfX2-YdtAQReOBHSX13KrGeXv1tg"
+  "signature": "N1-yTcSm0MaFrv2vjVxd8oAtbr8petF_eZvR3xXWaZ4bvyGByaXyL9qR4I-r7xeIwqH3hc8TJwRkpK8JJ7Z-pw"
 }

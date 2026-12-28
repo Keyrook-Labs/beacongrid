@@ -19,7 +19,7 @@ class SiteActions {
    */
   static registerActions(actions) {
     for (const name of AGENT_TOOLS) {
-      actions.register({ ...SPECS[name], execute: SiteActions.executor(name) });
+      actions.register({ ...SPECS[name], availability: "local-only", callerOrigins: [], execute: SiteActions.executor(name) });
     }
   }
 

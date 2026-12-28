@@ -1,9 +1,12 @@
 // BeaconGrid's page UI: the directory, the verifier report, the ledger, the agentify-dom
 // playground and the walkthrough. Every value read from another site goes into the page
 // through textContent, never as HTML.
-import { CATEGORIES, SNAPSHOT_TIERS, entryView, localPeerBase, snapshotTier } from "./registry-core.js";
-import { DIRECTORY_META } from "./directory-data.js";
+import { CATEGORIES, SNAPSHOT_TIERS, entryView, localPeerBase, rank, snapshotTier } from "./registry-core.js";
+import { DIRECTORY_META, FEATURED_META } from "./directory-data.js";
 import { browserBridgeCall } from "./verifier.js";
+import { PUBLIC_HOME, badgeMarkdown, parseProbeParam, passportFilename, passportReportText, probePermalink, scoreTone } from "./passport-share.js";
+
+export { scoreTone };
 
 /** Make an element: h("td", {class: "mono", title: "..."}, "text", child). */
 export function h(tag, props = {}, ...children) {
@@ -40,13 +43,6 @@ function svg(tag, attrs = {}, ...children) {
   for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
   node.append(...children);
   return node;
-}
-
-/** good, fair or bad: the gauge color. A tampered or unreadable site is bad at any score. */
-export function scoreTone(passport) {
-  if (!passport) return "none";
-  if (!passport.ok || ["tampered", "unreachable", "cors-blocked"].includes(passport.tier)) return "bad";
-  return passport.score >= 80 ? "good" : passport.score >= 50 ? "fair" : "bad";
 }
 
 /** A radial gauge ring with the score over 100 in the middle. */
@@ -118,20 +114,35 @@ export class BeaconUI {
     BeaconUI.applyDeepLink();
   }
 
-  /** ?tab=verifier&probe=<url>&select=<id> opens a tab, selects a site and probes it. */
+  /**
+   * ?probe=<https://...> opens the verifier and probes the site at once: the permalink that
+   * README badges link to. ?tab=<name> and ?select=<id> pick another tab and a directory
+   * entry; ?probe=fieldcraft names the partner that ships with BeaconGrid.
+   */
   static applyDeepLink() {
     const params = new URLSearchParams(location.search);
     const hash = location.hash.replace("#", "");
-    const tab = params.get("tab") || (["directory", "verifier", "ledger", "playground", "agent"].includes(hash) ? hash : "directory");
+    const probe = params.get("probe");
+    const tab = params.get("tab") || (["directory", "verifier", "ledger", "playground", "agent"].includes(hash) ? hash : probe !== null ? "verifier" : "directory");
     BeaconUI.selectTab(tab, false);
     const select = params.get("select");
     if (select) BeaconUI.select(select);
-    const probe = params.get("probe");
-    if (probe) {
-      const target = probe === "fieldcraft" ? localPeerBase(location.href) : probe;
-      if (tab === "verifier") BeaconUI.runReport(target);
-      else BeaconUI.probeSelected(target);
+    if (probe === null) return;
+    const checked = probe === "fieldcraft" ? { ok: true, url: localPeerBase(location.href) } : parseProbeParam(probe);
+    if (!checked.ok) {
+      BeaconUI.selectTab("verifier", false);
+      $("#report").replaceChildren(h("p", { class: "diag" }, `Not probed: ${checked.reason}`));
+      return;
     }
+    if (tab === "verifier") BeaconUI.runReport(checked.url);
+    else BeaconUI.probeSelected(checked.url);
+  }
+
+  /** BeaconGrid's own address for permalinks: the hosted one in a Pages build, else this page. */
+  static home() {
+    const named = document.querySelector('meta[name="beacongrid-public-url"]')?.getAttribute("content");
+    if (named) return named;
+    return /^https?:$/.test(location.protocol) ? new URL("./", location.href).href : PUBLIC_HOME;
   }
 
   static onRegistryChange() {
@@ -241,7 +252,7 @@ export class BeaconUI {
         segments.filter((s) => s.n).map((s) => h("span", { class: `seg seg-${s.key}`, style: `flex-grow:${s.n}`, title: `${s.n} ${s.label} (${pct(s.n)})` }))),
       h("div", { class: "seg-legend" }, segments.map((s) => h("button", { type: "button", class: "legend-item", title: `${s.hint}. Show only these.`, on: { click: s.apply } },
         h("span", { class: `swatch seg-${s.key}` }), h("span", {}, s.label), h("span", { class: "mono muted" }, String(s.n)))),
-        h("span", { class: "kpi-note muted" }, `${entries.length} sites probed from Node · ${DIRECTORY_META.snapshotAt.slice(0, 10)}`)),
+        h("span", { class: "kpi-note muted" }, `${entries.filter((e) => !e.local).length} sites probed from Node · ${DIRECTORY_META.snapshotAt.slice(0, 10)}`)),
     );
   }
 
@@ -267,7 +278,6 @@ export class BeaconUI {
     const f = BeaconUI.filters;
     const words = f.query.toLowerCase().split(/\s+/).filter(Boolean);
     const cap = f.capability.toLowerCase().replace(/^website_/, "");
-    const rank = (e) => (e.local ? 0 : snapshotTier(e) === "reachable" ? (e.snapshot.bridgeShares ? 1 : 2) : 3);
     return BeaconUI.registry.entries.filter((e) => {
       const snap = e.snapshot || {};
       if (f.category && e.category !== f.category) return false;
@@ -287,7 +297,7 @@ export class BeaconUI {
       const tools = e.snapshot?.agentTools?.length || 0;
       const row = h("tr", { class: `row ${e.id === BeaconUI.selectedId ? "selected" : ""}`, tabindex: "0", "data-id": e.id, "aria-selected": String(e.id === BeaconUI.selectedId),
         on: { click: () => BeaconUI.select(e.id), keydown: (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); BeaconUI.select(e.id); } } } },
-        h("td", {}, h("span", { class: "site-name" }, e.name, e.local ? h("span", { class: "local-tag mono" }, "this repo") : null), h("span", { class: "site-host mono" }, hostOf(e.base))),
+        h("td", {}, h("span", { class: "site-name" }, e.name, e.local ? h("span", { class: "local-tag mono" }, "this repo") : e.featured ? h("span", { class: "local-tag mono", title: "A Keyrook Labs peer, not on the official list" }, "featured") : null), h("span", { class: "site-host mono" }, hostOf(e.base))),
         h("td", { class: "cat" }, e.category),
         h("td", {}, badge(`snap-${tier}`, TIER_LABEL[tier])),
         h("td", { class: "num mono" }, tools ? `${tools}${e.snapshot.bridgeShares ? " ⇄" : ""}` : "—"),
@@ -323,7 +333,7 @@ export class BeaconUI {
     const facts = [
       ["Network URL", view.networkUrl || "—", "mono"],
       ["Manifest", view.manifestUrl, "mono"],
-      ["Snapshot", entry.local ? "Ships with BeaconGrid; probe it live." : `${TIER_LABEL[tier]}${snap.cors ? ` · CORS ${snap.cors}` : ""}${snap.peerPolicy ? ` · peers ${snap.peerPolicy}` : ""}`],
+      ["Snapshot", entry.local ? "Ships with BeaconGrid; probe it live." : `${entry.featured ? `Featured peer, read ${FEATURED_META.snapshotAt.slice(0, 10)} · ` : ""}${TIER_LABEL[tier]}${snap.cors ? ` · CORS ${snap.cors}` : ""}${snap.peerPolicy ? ` · peers ${snap.peerPolicy}` : ""}`],
       ["Snapshot SHA-256", snap.manifestSha256 ? short(snap.manifestSha256, 16) : "—", "mono"],
     ];
     if (entry.team) facts.push(["Team", entry.team]);
@@ -403,6 +413,8 @@ export class BeaconUI {
     const picks = [
       ["Fieldcraft Optical", localPeerBase(location.href)],
       ["BeaconGrid (this site)", new URL("./", location.href).href],
+      ["PortDesk", "https://keyrook-labs.github.io/portdesk/"],
+      ["HarborQuote", "https://harborquote-peer.pages.dev/"],
       ["Agent Atlas", "https://agent-atlas-phi.vercel.app/"],
       ["NandaSeal", "https://cocvn157.github.io/nanda-seal/"],
       ["Challenge site", "https://worldwideagenticweb.org/wp-content/plugins/wwaw-agent-widget/assets/worldwide_agentic_web_widget/v1.0.9/worldwide_agentic_web_widget.network.json"],
@@ -422,6 +434,7 @@ export class BeaconUI {
       const passport = compact.base ? BeaconUI.registry.passportFor(compact.base) : null;
       BeaconUI.reportBase = passport?.base || null;
       report.replaceChildren(passport ? BeaconUI.fullReport(passport) : h("p", { class: "diag" }, compact.reason || "The probe failed."));
+      if (passport?.ok && !$("#panel-verifier").hidden) BeaconUI.syncPermalink(passport.base);
     } finally {
       button.disabled = false;
       button.textContent = "Probe live";
@@ -435,6 +448,7 @@ export class BeaconUI {
         h("div", {}, h("h2", {}, p.brand || p.networkName || hostOf(p.base || p.input)), h("p", { class: "mono muted" }, p.networkUrl || p.base || p.input), p.description ? h("p", { class: "small" }, p.description) : null),
         scoreBlock(p, true),
       ),
+      p.ok ? BeaconUI.shareBar(p) : null,
       checkList(p, true),
       h("p", { class: "mono muted small" }, `Probed ${p.probedAt.replace("T", " ").slice(0, 19)} UTC from ${p.callerOrigin}. Weights add to 100; an unchecked item earns nothing.`),
     );
@@ -462,6 +476,69 @@ export class BeaconUI {
       );
     }
     return h("div", { class: "report-grid" }, left, right);
+  }
+
+  /** Put ?probe=<base> in the address bar, so the page's own URL is the permalink. */
+  static syncPermalink(base) {
+    const params = new URLSearchParams(location.search);
+    if (params.get("probe") === base && !params.has("tab") && !params.has("select")) return;
+    const link = new URL(probePermalink(base, location.href));
+    history.replaceState(null, "", `${link.pathname}${link.search}#verifier`);
+  }
+
+  /** Under the score: copy a README badge, or download the passport as JSON. */
+  static shareBar(p) {
+    const home = BeaconUI.home();
+    const markdown = badgeMarkdown(p, home);
+    const status = h("span", { class: "share-status small", role: "status", "aria-live": "polite" });
+    const flash = (button, text, label) => {
+      button.textContent = text;
+      clearTimeout(button.flashTimer);
+      button.flashTimer = setTimeout(() => { button.textContent = label; }, 1600);
+    };
+    const copy = h("button", { type: "button", class: "secondary small", id: "share-badge", title: markdown, on: { click: async () => {
+      const ok = await BeaconUI.copyText(markdown);
+      flash(copy, ok ? "Copied ✓" : "Copy failed", "Copy README Badge");
+      status.textContent = ok ? "Badge Markdown copied to the clipboard." : "The browser refused the clipboard. Select the link text instead.";
+    } } }, "Copy README Badge");
+    const exportJson = h("button", { type: "button", class: "secondary small", id: "share-json", on: { click: () => {
+      const name = passportFilename(p);
+      BeaconUI.download(name, passportReportText(p, home), "application/json");
+      flash(exportJson, "Downloaded ✓", "Export Passport JSON");
+      status.textContent = `Saved ${name}.`;
+    } } }, "Export Passport JSON");
+    const permalink = probePermalink(p.base, home);
+    return h("div", { class: "share-bar" },
+      copy,
+      exportJson,
+      h("a", { class: "share-link mono", href: permalink, title: "Permalink: opens BeaconGrid's verifier and probes this site" }, permalink.replace(/^https?:\/\//, "")),
+      status,
+    );
+  }
+
+  /** Copy text, with the older selection API when the async clipboard is refused. */
+  static async copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      const area = h("textarea", { class: "visually-hidden", readonly: true });
+      area.value = text;
+      document.body.append(area);
+      area.select();
+      const ok = document.execCommand?.("copy") === true;
+      area.remove();
+      return ok;
+    }
+  }
+
+  static download(name, text, type) {
+    const blob = new Blob([text], { type });
+    const a = h("a", { href: URL.createObjectURL(blob), download: name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
   static bridgeBlock(p) {

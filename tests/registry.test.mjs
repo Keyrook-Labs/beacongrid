@@ -10,7 +10,7 @@ import { AgentNetwork, validateNetwork } from "../site/runtime/kernel.js";
 import { buildToolTable } from "../site/runtime/runner.js";
 import { TraceBus } from "../site/runtime/trace.js";
 import { LedgerKey, ReceiptStore, TrustLedger, TrustRegistry, localPeerBase } from "../site/registry-core.js";
-import { DIRECTORY, DIRECTORY_META } from "../site/directory-data.js";
+import { DIRECTORY, DIRECTORY_META, FEATURED, FEATURED_META } from "../site/directory-data.js";
 import { SPECS } from "../site/action-specs.js";
 import { canonicalJson, verifyPayload } from "../site/lib/agentify-dom.js";
 import { FIELDCRAFT, ROOT, fakeFetch, fieldcraftBridge, readJson } from "./helpers.mjs";
@@ -18,14 +18,40 @@ import { REF } from "../scripts/paths.mjs";
 
 const registry = (fetch = fakeFetch()) => new TrustRegistry({ fetch, bridgeProbe: fieldcraftBridge, callerOrigin: "http://127.0.0.1:8082", href: "http://127.0.0.1:8082/", ledger: new TrustLedger({ store: new ReceiptStore("t", null), key: new LedgerKey(null) }) });
 
-test("the directory indexes every site in the official list, plus the local Fieldcraft peer", async () => {
+test("the directory indexes every site in the official list, plus the local Fieldcraft peer and the featured peers", async () => {
   const md = REF ? await readFile(path.join(REF, "docs/agentic_websites.md"), "utf8").catch(() => null) : null;
   if (md) assert.equal(DIRECTORY.length, md.split("\n").filter((l) => /^\|\s*https?:\/\//.test(l)).length);
   assert.equal(DIRECTORY_META.count, DIRECTORY.length);
   const r = registry();
-  assert.equal(r.entries.length, DIRECTORY.length + 1);
+  assert.equal(r.entries.length, DIRECTORY.length + FEATURED.length + 1);
   assert.equal(r.entries[0].id, "fieldcraft-optical");
-  assert.ok(new Set(DIRECTORY.map((e) => e.id)).size === DIRECTORY.length, "ids are unique");
+  const ids = r.entries.map((e) => e.id);
+  assert.ok(new Set(ids).size === ids.length, "ids are unique");
+  const summary = r.summary();
+  assert.equal(summary.official, DIRECTORY.length);
+  assert.equal(summary.featured, FEATURED.length);
+});
+
+test("featured peers are real HTTPS sites with snapshot facts in the official entries' shape", () => {
+  assert.deepEqual(FEATURED.map((e) => e.url), ["https://keyrook-labs.github.io/portdesk/", "https://harborquote-peer.pages.dev/"]);
+  assert.equal(FEATURED_META.count, FEATURED.length);
+  assert.match(FEATURED_META.snapshotAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+  const officialKeys = Object.keys(DIRECTORY.find((e) => e.snapshot.status === "reachable").snapshot).sort();
+  const listed = new Set(DIRECTORY.map((e) => e.url));
+  for (const entry of FEATURED) {
+    assert.equal(entry.featured, true);
+    assert.equal(new URL(entry.base).protocol, "https:");
+    assert.ok(!listed.has(entry.url), `${entry.name} is not duplicated from the official list`);
+    if (entry.snapshot.status !== "reachable") continue;
+    assert.deepEqual(Object.keys(entry.snapshot).sort(), officialKeys);
+    assert.match(entry.snapshot.manifestSha256, /^[0-9a-f]{64}$/);
+    assert.ok(entry.snapshot.agentTools.length > 0);
+  }
+  const r = registry();
+  const found = r.search({ query: "freight", limit: 25 });
+  assert.equal(found.results[0].id, "harborquote-peer-pages-dev");
+  assert.equal(found.results[0].listing, "featured peer (not on the official list)");
+  assert.equal(r.findEntry("https://keyrook-labs.github.io/portdesk/").featured, true);
 });
 
 test("search filters by capability, category, tier and callable-by-peers", () => {
@@ -188,9 +214,28 @@ test("BeaconGrid's bridge shares exactly its two directory reads with every site
     ["get_registry_state", "read", "bridge", ["*"]],
   ]);
   for (const d of shared) assert.deepEqual(d.inputSchema, SPECS[d.name].inputSchema);
+  for (const spec of Object.values(SPECS)) assert.ok(!("availability" in spec) && !("callerOrigins" in spec), "the page's specs carry no sharing policy");
   const state = await shared[1].execute({});
   assert.match(state.trustedPeers, /Not shared/, "the visitor's ledger never leaves the page");
   assert.ok((await shared[0].execute({ capability: "estimate" })).total >= 1);
+});
+
+test("a static reader of bridge-actions.js sees each shared read declared with availability bridge and callerOrigins *", async () => {
+  // Auditors such as oaw-audit's C06 read the bridge module and the modules it imports
+  // without running them, so the policy must sit in each definition's own source.
+  const bridge = await readFile(path.join(ROOT, "site/bridge/bridge-actions.js"), "utf8");
+  const imports = [...bridge.matchAll(/from\s+"(\.{1,2}\/[^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(imports.sort(), ["../registry-core.js", "../shared-reads.js"], "the bridge never imports the page-only specs");
+  const source = await readFile(path.join(ROOT, "site/shared-reads.js"), "utf8");
+  assert.match(source, /const EVERY_SITE = \["\*"\];/);
+  const names = [...source.matchAll(/\bname:\s*"(\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual(names, ["search_agent_directory", "get_registry_state"]);
+  const chunks = source.split(/\bname:\s*"/).slice(1);
+  for (const chunk of chunks) {
+    assert.match(chunk, /effect:\s*"read"/);
+    assert.match(chunk, /availability:\s*"bridge"/);
+    assert.match(chunk, /callerOrigins:\s*EVERY_SITE/);
+  }
 });
 
 test("receipts are canonical JSON, so a reordered copy has the same digest", async () => {

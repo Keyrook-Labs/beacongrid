@@ -4,14 +4,13 @@
 // directory data, and no Trusted Peers Ledger, which belongs to each visitor.
 //
 // Both reads return only what BeaconGrid's public page shows (the directory and its
-// counts), so they use callerOrigins ["*"]: any agentic website can ask BeaconGrid to find
-// peers. Probes and pins stay on this site's own page.
+// counts). shared-reads.js declares them with availability "bridge" and callerOrigins
+// ["*"], so any agentic website can ask BeaconGrid to find peers, and this file registers
+// them as declared. Probes and pins stay on this site's own page, local-only.
 import { TrustRegistry } from "../registry-core.js";
-import { SHARED_READS, SPECS } from "../action-specs.js";
+import { SHARED_READS, SHARED_SPECS } from "../shared-reads.js";
 
 class BridgeActions {
-  static EVERY_SITE = ["*"];
-
   /**
    * Register the shared reads with the bridge's registry.
    *
@@ -24,7 +23,7 @@ class BridgeActions {
       get_registry_state: () => registry.getState(),
     };
     for (const name of SHARED_READS) {
-      actions.register({ ...SPECS[name], availability: "bridge", callerOrigins: BridgeActions.EVERY_SITE, execute: run[name] });
+      actions.register({ ...SHARED_SPECS[name], execute: run[name] });
     }
   }
 }

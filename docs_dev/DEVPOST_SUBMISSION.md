@@ -19,6 +19,8 @@ Find, verify and trust agentic websites, and turn any web page into one, with a 
 
 - BeaconGrid: `https://keyrook-labs.github.io/beacongrid/`
 - Fieldcraft Optical (separate HTTPS origin peer built with `agentify-dom`): `https://fieldcraft-optical.pages.dev/`
+- Live Trust Passport permalink: `https://keyrook-labs.github.io/beacongrid/?probe=https://fieldcraft-optical.pages.dev/`
+- Featured peers in the directory: PortDesk `https://keyrook-labs.github.io/portdesk/` and HarborQuote `https://harborquote-peer.pages.dev/`
 - `agentify-dom`: `https://keyrook-labs.github.io/beacongrid/packages/agentify-dom/agentify-dom.js`
 - Source: `https://github.com/Keyrook-Labs/beacongrid`
 
@@ -44,8 +46,9 @@ directory, a trust component, and a reusable library.
 
 ### What it does
 
-**Directory.** All 358 sites in the official `agentic_websites.md`, plus a local peer,
-searchable by words, by declared action name (from each site's own manifest), by category
+**Directory.** All 358 sites in the official `agentic_websites.md`, plus our three live
+peers (Fieldcraft Optical, and PortDesk and HarborQuote as featured peers, probed from
+their real HTTPS manifests and tagged as not on the official list), searchable by words, by declared action name (from each site's own manifest), by category
 and by whether its bridge shares actions. Its two directory reads are shared through the
 action bridge with `callerOrigins: ["*"]`, so any other agentic site can ask BeaconGrid to
 find peers.
@@ -58,6 +61,15 @@ publisher signature over the agent files; and scores 11 transparent checks summi
 100. It flags writes shared with `*`, credentials in public files, open peer policies and
 tampered files, and it tells "CORS blocked" apart from "host down". A check it could not
 run earns nothing.
+
+**Shareable passports.** `?probe=<https://…>` opens the Verifier and probes a site at
+once, so any team can link a live check of its own site:
+`https://keyrook-labs.github.io/beacongrid/?probe=https://fieldcraft-optical.pages.dev/`.
+Links accept only `https://` (and `http://` on localhost); `javascript:` and `data:` are
+refused. Under the score, **Copy README Badge** copies a Shields.io badge linked to that
+permalink, and **Export Passport JSON** downloads a deterministic
+`beacongrid-passport-<host>.json` with the origin, UTC probe time, manifest SHA-256,
+attestation status, score as `X/100` and all 11 checks.
 
 **Trusted Peers Ledger.** Pinning re-runs the check live, refuses a stale version or a
 manifest that changed since the preview, and signs a receipt that binds the site to its
@@ -82,7 +94,7 @@ Both sites follow the agentify-website skill exactly: the runtime copied unchang
 networks built with the skill's builder (0 errors, 0 warnings on both), the template's
 grounding and partner rules, a two-agent BeaconGrid network where a clerk alone holds the
 irreversible pin, and BYOK through the runtime (Otari, OpenRouter, OpenAI, Anthropic). The
-registry, prober and ledger are DOM-free modules, so 77 `node:test` tests drive the same
+registry, prober and ledger are DOM-free modules, so 85 `node:test` tests drive the same
 code the page runs, against the real runtime registry and the real site files. Web Crypto
 does every hash and signature; no third-party script loads.
 
@@ -98,7 +110,9 @@ does not know, what it would share.
 A generated scaffold passes the official builder with zero warnings. Fieldcraft Optical
 scores 100/100 Attested live across two separate HTTPS origins (`github.io` probing
 `pages.dev`), and a one-byte change to its manifest drops it to Tampered. The library
-refuses to share a write with `*`.
+refuses to share a write with `*`. BeaconGrid's two shared reads declare
+`availability: "bridge"` and `callerOrigins: ["*"]` in their own source, so a static
+callerOrigins audit sees exactly what the bridge registers.
 
 ### What we learned
 

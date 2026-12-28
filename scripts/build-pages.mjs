@@ -10,7 +10,10 @@
 // signs both attestations for the hosted origin. Without PAGES_URL the copy keeps the
 // localhost partner URL, which works only on this machine, and says so.
 //
-// Usage: PAGES_URL=https://you.github.io/beacongrid/ node scripts/build-pages.mjs
+// Set PARTNER_URL to Fieldcraft Optical's own hosted folder (its separate origin), such as
+// https://fieldcraft-optical.pages.dev/, when it is not served from docs/demo-shop/.
+//
+// Usage: PAGES_URL=https://you.github.io/beacongrid/ [PARTNER_URL=https://...] node scripts/build-pages.mjs
 import { spawnSync } from "node:child_process";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -72,6 +75,13 @@ const docsSites = [
   },
 ];
 
+// README badges and ?probe= permalinks point at the hosted BeaconGrid, wherever docs/ is served.
+if (pagesUrl) {
+  const htmlPath = path.join(DOCS, "index.html");
+  const html = await readFile(htmlPath, "utf8");
+  await writeFile(htmlPath, html.replace("</head>", `    <meta name="beacongrid-public-url" content="${pagesUrl.href}">\n  </head>`));
+}
+
 if (partnerTarget) {
   const partner = partnerTarget.href;
   const hoconPath = path.join(DOCS, SITES[0].hocon);
@@ -108,5 +118,6 @@ if (failed) process.exit(1);
 for (const site of docsSites) await signSite(site);
 
 console.log(`\nWrote ${path.relative(ROOT, DOCS)}/: BeaconGrid at index.html, Fieldcraft Optical at demo-shop/, agentify-dom at packages/agentify-dom/.`);
-if (pagesUrl) console.log(`Partner tool points at ${new URL("demo-shop/fieldcraft", pagesUrl).href}.`);
-else console.log(`Note: PAGES_URL is not set, so BeaconGrid's partner tool still points at ${LOCAL_PARTNER}, which works only on this machine. Rebuild with PAGES_URL=https://<you>.github.io/<repo>/ before publishing.`);
+if (partnerTarget) console.log(`Partner tool points at ${partnerTarget.href}.`);
+if (pagesUrl) console.log(`README badges and ?probe= permalinks use ${pagesUrl.href}.`);
+if (!pagesUrl) console.log(`Note: PAGES_URL is not set, so BeaconGrid's partner tool still points at ${LOCAL_PARTNER}, which works only on this machine. Rebuild with PAGES_URL=https://<you>.github.io/<repo>/ before publishing.`);
