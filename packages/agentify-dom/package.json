@@ -1,0 +1,11 @@
+{
+  "name": "agentify-dom",
+  "version": "0.3.0",
+  "description": "Turn any static web page into an Open Agentic Website: page actions, version guards, ECDSA P-256 publisher attestations and a build_network.mjs scaffold. Zero dependencies.",
+  "type": "module",
+  "main": "./agentify-dom.js",
+  "exports": { ".": "./agentify-dom.js", "./src": "./src/agentify-dom.js" },
+  "files": ["agentify-dom.js", "src/agentify-dom.js", "README.md"],
+  "license": "MIT",
+  "keywords": ["open-agentic-web", "agents", "webcrypto", "ecdsa", "nsdeploy", "neuro-san"]
+}

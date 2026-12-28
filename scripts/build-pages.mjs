@@ -1,0 +1,79 @@
+// Build the static GitHub Pages bundle in docs/:
+//   docs/index.html                        BeaconGrid
+//   docs/demo-shop/index.html              Fieldcraft Optical
+//   docs/packages/agentify-dom/            the library and its README
+//   docs/.nojekyll                         so .well-known/ is published
+//
+// Set PAGES_URL to the hosted address of docs/, such as https://you.github.io/beacongrid/.
+// The build then points BeaconGrid's partner tool, link label and allowed_peers at the
+// hosted Fieldcraft Optical, rebuilds both networks there with the official builder, and
+// signs both attestations for the hosted origin. Without PAGES_URL the copy keeps the
+// localhost partner URL, which works only on this machine, and says so.
+//
+// Usage: PAGES_URL=https://you.github.io/beacongrid/ node scripts/build-pages.mjs
+import { spawnSync } from "node:child_process";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { ROOT, SITES } from "./paths.mjs";
+import { runBuilder } from "./build-networks.mjs";
+import { signSite } from "./sign-attestations.mjs";
+
+const DOCS = path.join(ROOT, "docs");
+const LOCAL_PARTNER = "http://localhost:8083/fieldcraft";
+const pagesUrl = process.env.PAGES_URL ? new URL(process.env.PAGES_URL.replace(/\/?$/, "/")) : null;
+
+if (pagesUrl && pagesUrl.protocol !== "https:") {
+  console.error("PAGES_URL must be an https URL.");
+  process.exit(1);
+}
+
+// Make sure the sources are built and current first.
+const built = spawnSync(process.execPath, [path.join(ROOT, "scripts", "build-networks.mjs")], { stdio: "inherit" });
+if (built.status !== 0) process.exit(1);
+
+await rm(DOCS, { recursive: true, force: true });
+await mkdir(DOCS, { recursive: true });
+await cp(path.join(ROOT, "site"), DOCS, { recursive: true });
+await cp(path.join(ROOT, "demo-shop"), path.join(DOCS, "demo-shop"), { recursive: true });
+await mkdir(path.join(DOCS, "packages", "agentify-dom"), { recursive: true });
+for (const file of ["agentify-dom.js", "README.md"]) await cp(path.join(ROOT, "packages", "agentify-dom", file), path.join(DOCS, "packages", "agentify-dom", file));
+await writeFile(path.join(DOCS, ".nojekyll"), "");
+
+const docsSites = [
+  { ...SITES[0], dir: DOCS, origins: pagesUrl ? [pagesUrl.origin] : SITES[0].origins },
+  { ...SITES[1], dir: path.join(DOCS, "demo-shop"), origins: pagesUrl ? [pagesUrl.origin] : SITES[1].origins },
+];
+
+if (pagesUrl) {
+  const partner = new URL("demo-shop/fieldcraft", pagesUrl).href;
+  const hoconPath = path.join(DOCS, SITES[0].hocon);
+  let hocon = (await readFile(hoconPath, "utf8")).replaceAll(LOCAL_PARTNER, partner);
+  const manifestPath = path.join(DOCS, "agent-manifest.json");
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  manifest.allowed_peers = [pagesUrl.origin];
+  await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  await writeFile(hoconPath, hocon);
+  // The partner tool's name comes from the URL's path; ask the builder, then use it in the
+  // "How to work" line so the instructions say when to call it.
+  const first = runBuilder(docsSites[0]);
+  const toolName = (first.output.match(/^Partner tools: (\S+) -> /m) || [])[1];
+  if (toolName && toolName !== "fieldcraft") {
+    hocon = hocon.replace("ask fieldcraft for the price", `ask ${toolName} for the price`);
+    await writeFile(hoconPath, hocon);
+  }
+}
+
+let failed = false;
+for (const site of docsSites) {
+  const result = runBuilder(site);
+  if (!result.ok || result.warnings.length) {
+    console.error(result.output);
+    failed = true;
+  }
+}
+if (failed) process.exit(1);
+for (const site of docsSites) await signSite(site);
+
+console.log(`\nWrote ${path.relative(ROOT, DOCS)}/: BeaconGrid at index.html, Fieldcraft Optical at demo-shop/, agentify-dom at packages/agentify-dom/.`);
+if (pagesUrl) console.log(`Partner tool points at ${new URL("demo-shop/fieldcraft", pagesUrl).href}.`);
+else console.log(`Note: PAGES_URL is not set, so BeaconGrid's partner tool still points at ${LOCAL_PARTNER}, which works only on this machine. Rebuild with PAGES_URL=https://<you>.github.io/<repo>/ before publishing.`);

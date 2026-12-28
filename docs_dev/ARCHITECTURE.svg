@@ -1,0 +1,132 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" width="1200" height="720" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+  <title>BeaconGrid architecture</title>
+  <desc>The visitor's browser runs BeaconGrid's page, its agent network and live probes. BeaconGrid reads other agentic websites' public files, asks their action bridges what they share, verifies ECDSA P-256 attestations, and signs pins into a browser-local ledger. Fieldcraft Optical, built with agentify-dom, is a linked partner whose bridge shares two reads.</desc>
+  <defs>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#e7ebf0" stroke-width="1"/></pattern>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#111827"/></marker>
+    <marker id="arrow-c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1d4ed8"/></marker>
+    <marker id="arrow-e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#047857"/></marker>
+  </defs>
+  <rect width="1200" height="720" fill="#f8f9fa"/>
+  <rect width="1200" height="720" fill="url(#grid)"/>
+
+  <!-- Title -->
+  <text x="40" y="52" font-size="13" font-weight="700" letter-spacing="2.6" fill="#111827">BEACONGRID · ARCHITECTURE</text>
+  <text x="40" y="74" font-size="13" fill="#5b6472">Everything runs in the visitor's browser. No BeaconGrid server, no central registry, no key leaves the tab.</text>
+
+  <!-- Browser frame -->
+  <rect x="40" y="100" width="700" height="580" fill="#ffffff" stroke="#111827" stroke-width="1"/>
+  <text x="56" y="124" font-size="11" letter-spacing="1.4" fill="#5b6472">VISITOR'S BROWSER · ORIGIN A (BEACONGRID)</text>
+  <line x1="40" y1="136" x2="740" y2="136" stroke="#d5dbe3"/>
+
+  <!-- Page -->
+  <rect x="64" y="156" width="300" height="236" fill="#ffffff" stroke="#d5dbe3"/>
+  <text x="80" y="180" font-size="14" font-weight="600" fill="#111827">Page (App.page)</text>
+  <g font-size="12" fill="#374151">
+    <text x="80" y="204">Directory · 358 listed sites + local peer</text>
+    <text x="80" y="224">Verifier · Trust Passport 0–100</text>
+    <text x="80" y="244">Trusted Peers Ledger</text>
+    <text x="80" y="264">agentify-dom playground</text>
+    <text x="80" y="284">Deterministic walkthrough</text>
+  </g>
+  <line x1="80" y1="300" x2="348" y2="300" stroke="#e7ebf0"/>
+  <g font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="11" fill="#111827">
+    <text x="80" y="320"><tspan>search_agent_directory</tspan><tspan x="246.2">read ⇄</tspan></text>
+    <text x="80" y="338"><tspan>get_registry_state</tspan><tspan x="246.2">read ⇄</tspan></text>
+    <text x="80" y="356"><tspan>probe_agent_site</tspan><tspan x="246.2">read</tspan></text>
+    <text x="80" y="374"><tspan>preview_trust_pin</tspan><tspan x="246.2">read</tspan></text>
+  </g>
+  <text x="80" y="388" font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="11" fill="#b91c1c">commit_trust_pin  irreversible</text>
+
+  <!-- Agent network -->
+  <rect x="404" y="156" width="312" height="236" fill="#ffffff" stroke="#d5dbe3"/>
+  <text x="420" y="180" font-size="14" font-weight="600" fill="#111827">Agent network (unmodified runtime)</text>
+  <rect x="420" y="196" width="134" height="52" fill="#eff6ff" stroke="#1d4ed8"/>
+  <text x="430" y="216" font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="11" fill="#1d4ed8">beacongrid_desk</text>
+  <text x="430" y="234" font-size="11" fill="#374151">front · reads · partner</text>
+  <rect x="568" y="196" width="132" height="52" fill="#fef2f2" stroke="#b91c1c"/>
+  <text x="578" y="216" font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="11" fill="#b91c1c">pin_clerk</text>
+  <text x="578" y="234" font-size="11" fill="#374151">owns the irreversible pin</text>
+  <line x1="554" y1="222" x2="566" y2="222" stroke="#111827" marker-end="url(#arrow)"/>
+  <g font-size="11.5" fill="#374151">
+    <text x="420" y="272">BYOK: Otari · OpenRouter · OpenAI · Anthropic</text>
+    <text x="420" y="290">Key stays in this origin; never sent to peers</text>
+    <text x="420" y="308">Consent card before any partner contact</text>
+    <text x="420" y="326">Confirmation dialog after the read-only check</text>
+  </g>
+  <rect x="420" y="342" width="280" height="36" fill="#f8f9fa" stroke="#d5dbe3"/>
+  <text x="432" y="365" font-size="11.5" fill="#374151">website_* tools call the same App.page methods</text>
+  <line x1="364" y1="274" x2="402" y2="274" stroke="#111827" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+
+  <!-- Verifier -->
+  <rect x="64" y="420" width="420" height="236" fill="#ffffff" stroke="#d5dbe3"/>
+  <text x="80" y="444" font-size="14" font-weight="600" fill="#111827">Live prober (verifier.js)</text>
+  <g font-size="12" fill="#374151">
+    <text x="80" y="468">fetch, credentials omitted: manifest · network · links ·</text>
+    <text x="80" y="486">agent-mcp · .well-known · attestation.json</text>
+    <text x="80" y="508">CORS vs. outage told apart with an opaque no-cors probe</text>
+    <text x="80" y="530">ActionBridgeClient in a sandboxed frame: which actions</text>
+    <text x="80" y="548">does this site share with an unrelated origin?</text>
+    <text x="80" y="570">ECDSA P-256 attestation: signature, key fingerprint,</text>
+    <text x="80" y="588">SHA-256 of every signed file</text>
+  </g>
+  <text x="80" y="616" font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="11" fill="#047857">11 checks · weights sum to 100 · unchecked = 0 pts</text>
+  <text x="80" y="638" font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="11" fill="#5b6472">Attested ≥80 · Conformant ≥60 · Partial · Tampered ≤20</text>
+
+  <!-- Ledger -->
+  <rect x="508" y="420" width="208" height="236" fill="#ffffff" stroke="#d5dbe3"/>
+  <text x="524" y="444" font-size="14" font-weight="600" fill="#111827">Trusted Peers Ledger</text>
+  <g font-size="11.5" fill="#374151">
+    <text x="524" y="468">Append-only receipts</text>
+    <text x="524" y="486">ECDSA P-256, key in IndexedDB</text>
+    <text x="524" y="504">(non-extractable)</text>
+    <text x="524" y="528">binds base URL → manifest</text>
+    <text x="524" y="546">SHA-256 + score + publisher key</text>
+    <text x="524" y="570">chained by receipt digest;</text>
+    <text x="524" y="588">revoke = a new receipt</text>
+  </g>
+  <rect x="524" y="606" width="176" height="34" fill="#ecfdf5" stroke="#047857"/>
+  <text x="536" y="627" font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="10.5" fill="#047857">stale version → refused</text>
+  <line x1="484" y1="540" x2="506" y2="540" stroke="#111827" marker-end="url(#arrow)"/>
+
+  <!-- The open web -->
+  <rect x="790" y="100" width="370" height="250" fill="#ffffff" stroke="#111827"/>
+  <text x="806" y="124" font-size="11" letter-spacing="1.4" fill="#5b6472">THE OPEN AGENTIC WEB · ANY ORIGIN</text>
+  <line x1="790" y1="136" x2="1160" y2="136" stroke="#d5dbe3"/>
+  <g font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="11.5" fill="#111827">
+    <text x="806" y="164">agent-manifest.json</text>
+    <text x="806" y="184">&lt;network&gt;.network.json</text>
+    <text x="806" y="204">links.json · agent-mcp.json</text>
+    <text x="806" y="224">.well-known/nsdeploy.json</text>
+    <text x="806" y="244">bridge/action-bridge.html</text>
+    <text x="806" y="264" fill="#047857">attestation.json (agentify-dom)</text>
+  </g>
+  <text x="806" y="296" font-size="12" fill="#374151">358 sites from docs/agentic_websites.md,</text>
+  <text x="806" y="314" font-size="12" fill="#374151">snapshotted from Node, re-probed live.</text>
+  <line x1="742" y1="230" x2="788" y2="230" stroke="#1d4ed8" stroke-width="1.25" marker-end="url(#arrow-c)"/>
+  <text x="765" y="214" font-size="10" fill="#1d4ed8" text-anchor="middle">CORS</text>
+  <text x="765" y="250" font-size="10" fill="#1d4ed8" text-anchor="middle">bridge</text>
+
+  <!-- Fieldcraft -->
+  <rect x="790" y="380" width="370" height="200" fill="#ffffff" stroke="#111827"/>
+  <text x="806" y="404" font-size="11" letter-spacing="1.4" fill="#5b6472">ORIGIN B · FIELDCRAFT OPTICAL</text>
+  <line x1="790" y1="416" x2="1160" y2="416" stroke="#d5dbe3"/>
+  <text x="806" y="442" font-size="14" font-weight="600" fill="#111827">Built with agentify-dom</text>
+  <g font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="11" fill="#111827">
+    <text x="806" y="466"><tspan>list_calibration_services</tspan><tspan x="985.5">read</tspan><tspan x="1025.5">* ⇄</tspan></text>
+    <text x="806" y="484"><tspan>estimate_turnaround</tspan><tspan x="985.5">read</tspan><tspan x="1025.5">* ⇄</tspan></text>
+    <text x="806" y="502"><tspan>get_ticket_state</tspan><tspan x="985.5">read</tspan></text>
+    <text x="806" y="520"><tspan>add / remove_ticket_item</tspan><tspan x="985.5">write</tspan></text>
+    <text x="806" y="538" fill="#b91c1c"><tspan>reserve_job_ticket</tspan><tspan x="939.0">irreversible</tspan></text>
+  </g>
+  <text x="806" y="562" font-size="11.5" fill="#374151">expectedVersion + expectedTotalCents guards, signed tickets</text>
+  <line x1="742" y1="480" x2="788" y2="480" stroke="#047857" stroke-width="1.25" marker-end="url(#arrow-e)" stroke-dasharray="5 4"/>
+  <text x="765" y="464" font-size="10" fill="#047857" text-anchor="middle">partner</text>
+  <text x="765" y="500" font-size="10" fill="#047857" text-anchor="middle">consent</text>
+
+  <!-- Library -->
+  <rect x="790" y="606" width="370" height="74" fill="#111827"/>
+  <text x="806" y="632" font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="13" fill="#ffffff">packages/agentify-dom · 14,996 B · 0 deps</text>
+  <text x="806" y="654" font-size="11.5" fill="#d5dbe3">createDomAgent · data-oaw-* · attestations · scaffold</text>
+  <text x="806" y="670" font-size="11.5" fill="#d5dbe3">→ build_network.mjs: 0 errors, 0 warnings</text>
+</svg>

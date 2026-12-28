@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Fieldcraft Optical: lens calibration, rangefinder alignment and shutter service, with live quotes, a turnaround estimator and signed job tickets. An Open Agentic Website built with agentify-dom.">
+    <title>Fieldcraft Optical · Repair and Calibration Bench</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="styles.css">
+    <script type="module" src="shop.js"></script>
+    <script type="module" src="site.js"></script>
+  </head>
+  <body>
+    <header class="masthead">
+      <a class="wordmark" href="#top" id="top">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="10.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="12" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 1.5v5M12 17.5v5M1.5 12h5M17.5 12h5" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span>Fieldcraft Optical</span>
+      </a>
+      <span class="tagline">Repair and calibration bench</span>
+      <nav aria-label="Sections"><a href="#services">Services</a><a href="#estimate">Estimate</a><a href="#ticket">Job ticket</a><a href="#assistant">Ask the bench</a></nav>
+      <p class="attest" id="attestation-chip" title="ECDSA P-256 publisher attestation over this site's agent files">Publisher attestation: checking…</p>
+    </header>
+
+    <main>
+      <section class="intro" aria-labelledby="intro-heading">
+        <h1 id="intro-heading">Calibration and repair for lenses, rangefinders and film bodies.</h1>
+        <ul class="facts">
+          <li data-oaw-state="benchQueue" id="fact-queue">Bench queue: 2 working days before bench time starts.</li>
+          <li data-oaw-state="hours" id="fact-hours">Open Monday to Friday, 09:00 to 17:30. Closed on weekends.</li>
+          <li data-oaw-state="address" id="fact-address">Unit 4, 18 Ropewalk Lane, Marrow Point. Drop-off at the front counter.</li>
+        </ul>
+        <p class="demo-note" data-oaw-state="demoNote" id="fact-demo">Demo workshop for the Open Agentic Web Challenge: quotes use the real rules on this page, but no repair is booked and nothing is charged.</p>
+      </section>
+
+      <div class="bench-grid">
+        <section id="services" class="panel" aria-labelledby="services-heading">
+          <div class="panel-head">
+            <h2 id="services-heading">Services</h2>
+            <span class="mono muted" id="services-count"></span>
+          </div>
+          <table class="ledger">
+            <thead><tr><th scope="col">Service</th><th scope="col" class="num">Days</th><th scope="col">Rush</th><th scope="col" class="num">Price</th><th scope="col"><span class="visually-hidden">Add</span></th></tr></thead>
+            <tbody id="service-rows"></tbody>
+          </table>
+          <ul class="rules" id="rules">
+            <li data-oaw-state="volumeDiscount">10% off a line of 3 or more of the same service.</li>
+            <li data-oaw-state="rushPolicy">Rush adds 40% to the line, halves the bench days and skips the queue.</li>
+            <li data-oaw-state="warranty">Every job carries a 90-day bench warranty on the work done.</li>
+            <li data-oaw-state="notOffered">We do not repair phones or drones, ship or collect gear, or lend lenses.</li>
+          </ul>
+        </section>
+
+        <div class="side">
+          <section id="estimate" class="panel" aria-labelledby="estimate-heading">
+            <div class="panel-head"><h2 id="estimate-heading">Turnaround estimator</h2><span class="effect read">read</span></div>
+            <form id="estimate-form" data-oaw-action="estimate_turnaround" data-oaw-effect="read" data-oaw-description="Price one service line and give its ready-by date.">
+              <label class="wide">Service
+                <select id="est-service" data-oaw-param="serviceId" required></select>
+              </label>
+              <label>Quantity
+                <input id="est-qty" data-oaw-param="quantity" type="number" min="1" max="6" step="1" value="1" required>
+              </label>
+              <label>Drop-off
+                <input id="est-date" data-oaw-param="dropOffDate" type="date">
+              </label>
+              <label class="check"><input id="est-rush" data-oaw-param="rush" type="checkbox"> Rush</label>
+              <div class="buttons">
+                <button type="submit">Estimate</button>
+                <button type="button" class="secondary" id="est-add">Add to ticket</button>
+              </div>
+            </form>
+            <output id="estimate-out" class="quote" for="estimate-form" aria-live="polite"></output>
+          </section>
+
+          <section id="ticket" class="panel" aria-labelledby="ticket-heading">
+            <div class="panel-head"><h2 id="ticket-heading">Job ticket</h2><span class="mono muted" id="ticket-version">v0</span></div>
+            <p id="ticket-empty" class="muted">No lines yet. Add a service from the table or the estimator.</p>
+            <ol id="ticket-lines" class="lines"></ol>
+            <p class="total-row"><span>Total</span><strong id="ticket-total" class="mono">$0.00</strong></p>
+            <form id="reserve-form" data-oaw-action="reserve_job_ticket" data-oaw-effect="irreversible" data-oaw-description="Reserve a bench slot for the ticket.">
+              <label>Name <input id="res-name" data-oaw-param="customerName" maxlength="80" autocomplete="name" required></label>
+              <label>Email <input id="res-email" data-oaw-param="email" type="email" maxlength="120" autocomplete="email" required></label>
+              <label>Drop-off <input id="res-date" data-oaw-param="dropOffDate" type="date" required></label>
+              <label>Notes <input id="res-notes" data-oaw-param="notes" maxlength="300" placeholder="Optional"></label>
+              <div class="buttons wide"><button type="submit" id="reserve-button">Reserve bench slot</button><span class="effect irreversible">irreversible</span></div>
+            </form>
+            <p id="reserve-error" class="error" role="alert" hidden></p>
+          </section>
+        </div>
+      </div>
+
+      <section id="reservation" class="panel receipt" aria-labelledby="reservation-heading" tabindex="-1" hidden>
+        <div class="panel-head"><h2 id="reservation-heading">Bench slot reserved</h2><span class="effect ok">signed</span></div>
+        <dl id="reservation-details" class="kv"></dl>
+        <p class="muted">The receipt is signed with an ECDSA P-256 key made in this tab. Refreshing the page clears it.</p>
+      </section>
+
+      <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
+        <h2 id="assistant-heading">Ask the bench</h2>
+        <p>Ask what a service costs, when it would be ready, or have the assistant build and reserve your job ticket. Other agent websites can ask it for prices and turnaround too.</p>
+        <p class="assistant-note">Your messages and this page's data go to the LLM provider you choose in the settings below. You confirm anything that cannot be undone before it happens.</p>
+        <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
+        <div id="agent-app">
+          <div data-ns-slot="header"></div>
+          <div class="assistant-panels">
+            <div data-ns-slot="chat"></div>
+            <div data-ns-slot="agents"></div>
+          </div>
+          <div data-ns-slot="settings"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <span>Built with agentify-dom on the Open Agentic Web runtime.</span>
+      <span class="mono">network: fieldcraft · <a href="agent-manifest.json">agent-manifest.json</a> · <a href="attestation.json">attestation.json</a></span>
+    </footer>
+  </body>
+</html>

@@ -1,0 +1,51 @@
+{
+  "type": "agentify-dom/attestation/v1",
+  "alg": "ES256",
+  "publisher": {
+    "name": "BeaconGrid",
+    "contact": "https://github.com/cognizant-ai-labs/agentic-web"
+  },
+  "origins": [
+    "http://127.0.0.1:8082",
+    "http://localhost:8082"
+  ],
+  "issuedAt": "2026-12-28T07:09:03.692Z",
+  "publicKeyJwk": {
+    "crv": "P-256",
+    "kty": "EC",
+    "x": "q0ELzmbR7kq7v9P7ELXE9Qz6UTA9rOP9bPBjcbsUaTc",
+    "y": "zQ_jjh8ZoEidPJraQABjhIHZk0-W95f8pKz2Q26zgmI"
+  },
+  "keyFingerprint": "sha256:97d5333cf5c4c614ddf0832e851dec8f3b3482f995b9a63da19cce842e07368b",
+  "subjects": [
+    {
+      "path": "agent-manifest.json",
+      "sha256": "a5ca7526876d938b95f5a3697c64498153d14599e7d865911d0f705d7dd87153"
+    },
+    {
+      "path": "agent-mcp.json",
+      "sha256": "a3bfa2b04a78ea5302b8c00692eea8efdf3965c0f5cac03a9922fe3205f6070f"
+    },
+    {
+      "path": "beacongrid.network.json",
+      "sha256": "614dd5243b7d8e5b4b6364dc02b45dd5420523a7a7da0cd748340755951c9ec3"
+    },
+    {
+      "path": "bridge/agent-manifest.json",
+      "sha256": "23c9e12de3b17b9293f294152174f1d2d220f759a199cbde7338f31433151185"
+    },
+    {
+      "path": "bridge/bridge-actions.js",
+      "sha256": "572f1435f48be3bb6b5bdec1da09ae90129a66356fdf38a08fbcff3f0bb01077"
+    },
+    {
+      "path": "links.json",
+      "sha256": "4ed85f1955e1d93b14d24d455f0d4c474e2b99fc37fd8786d4ef54ebfb35aedf"
+    },
+    {
+      "path": "site-actions.js",
+      "sha256": "784cfcf0c6fc09c84216cdb50f7050da17308c438dfdc07c55ded1e094c6dce6"
+    }
+  ],
+  "signature": "zcsJ3UxEnDOot5Udx_I12XJySmOT140mwCdvuSf_29S5UsvPevd6aJMC0DeTAZdYqaDlmin7bOrxOXrKbEIIDA"
+}

@@ -1,0 +1,220 @@
+# BeaconGrid
+
+**A trust directory, live capability prober and drop-in `agentify-dom` bridge for the Open Agentic Web.**
+
+BeaconGrid answers three of the Open Agentic Web Challenge's inspiration prompts with one
+working system:
+
+| Prompt | What BeaconGrid ships |
+| --- | --- |
+| A directory or discovery agent that lets agents find each other | A directory of all 358 sites in the official [`agentic_websites.md`](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/agentic_websites.md), searchable by words, declared action, category and "callable by peers", and **itself callable by other agentic sites** through its action bridge (`search_agent_directory`, `get_registry_state`, `callerOrigins: ["*"]`) |
+| A trust or identity component that lets agents verify who they're talking to | A browser-side prober that reads a site's public agent files, asks its action bridge what it shares, verifies an **ECDSA P-256 publisher attestation**, and scores a transparent **Trust Passport (0–100)** with a SHA-256 manifest pin; plus a signed, append-only **Trusted Peers Ledger** |
+| A reusable JavaScript library that turns any web page into an agent | [`packages/agentify-dom`](packages/agentify-dom/): 14,996 bytes, zero dependencies. `data-oaw-*` attributes or JS specs become runtime actions with schema, refusals, version and total guards, attestation signing and a scaffold that passes the official `build_network.mjs` with 0 errors and 0 warnings |
+
+The second site, **Fieldcraft Optical** (`demo-shop/`), is a camera repair bench built
+with `agentify-dom`. BeaconGrid's agent can probe it, pin it and ask it for a quote, and
+Fieldcraft's bridge lets any site on the web ask it for prices and turnaround.
+
+![BeaconGrid directory with a live Trust Passport for Fieldcraft Optical](docs_dev/screenshot-beacongrid.png)
+
+![Fieldcraft Optical, built with agentify-dom](docs_dev/screenshot-fieldcraft.png)
+
+## Run it
+
+Node 22 or newer. From this folder:
+
+```sh
+npm install            # esbuild only, to minify agentify-dom (dev dependency)
+npm run build:networks # build agentify-dom, run the official builder on both sites, sign both
+npm run serve          # BeaconGrid http://127.0.0.1:8082 · Fieldcraft http://localhost:8083
+npm test               # 76 node:test tests
+npm run verify         # library check + builder --check on both sites + tests
+```
+
+The build scripts call the official builder from a checkout of
+[cognizant-ai-labs/agentic-web](https://github.com/cognizant-ai-labs/agentic-web). Point
+`AGENTIC_WEB_REF` at it if it is not at the path in `scripts/paths.mjs`.
+
+The two sites run on different ports and host names (`127.0.0.1` and `localhost`), as
+the skill's "Two linked sites" asks: on one host name the runtime's key cookie would reach
+the other site. `scripts/serve.mjs` binds to `127.0.0.1`, sends
+`Access-Control-Allow-Origin: *` on every file (as GitHub Pages does) and the worker CSP
+on `runtime/sandbox-worker.js`.
+
+Without a key, everything except the chat works: the directory, live probes, the bridge
+test-calls, pinning and the playground are page code. The **Discovery agent** tab has a
+**guided walkthrough**: a deterministic local sequence of the same site actions the agent
+calls, with each call and its real result printed. It calls no model, and says so.
+
+To chat, open **⚙ AI model settings** and connect Otari or OpenRouter, or paste a key
+for OpenAI, Anthropic or another provider. On loopback hosts the runtime also mirrors the
+key to a cookie, so use a key with a spending limit, then delete the saved setup and close
+the tab when done.
+
+## Architecture
+
+![Architecture](docs_dev/ARCHITECTURE.svg)
+
+```text
+packages/agentify-dom/
+  agentify-dom.js          minified ES module that sites copy (14,996 B, 0 deps)
+  src/agentify-dom.js      readable source
+site/                      BeaconGrid (network: beacongrid)
+  index.html, styles.css   the page
+  app.js                   the page object App.page
+  page-ui.js               directory, verifier report, ledger UI (textContent only)
+  registry-core.js         directory search, probes, pins, the signed ledger (no DOM)
+  verifier.js              the live prober and Trust Passport scorer (no DOM)
+  directory-data.js        snapshot of the 358 listed sites (scripts/snapshot-directory.mjs)
+  action-specs.js          action schemas shared by the page and the bridge
+  site-actions.js          registers the 5 page actions
+  bridge/bridge-actions.js the 2 reads shared with every site
+  playground.js            agentify-dom playground
+  walkthrough.js           the deterministic walkthrough
+  site.js                  mounts the runtime; pin dialog after the read-only check
+  beacongrid.hocon         source of truth for beacongrid.network.json
+  agent-manifest.json, links.json, attestation.json
+  agent-mcp.json, .well-known/, bridge/action-bridge.html, bridge/agent-manifest.json  (built)
+  lib/agentify-dom.js      vendored copy, byte-identical
+  runtime/                 the skill's runtime, unchanged
+demo-shop/                 Fieldcraft Optical (network: fieldcraft), same layout
+scripts/                   build-lib, build-networks, sign-attestations, build-pages,
+                           snapshot-directory, serve, screenshot, verify
+tests/                     node:test suites
+docs/                      GitHub Pages output of npm run build:pages
+docs_dev/                  diagram, screenshots, demo script, Devpost text
+```
+
+### BeaconGrid's network
+
+Two agents, plain delegation (no AAOSA), no `demo_mode`, the template's grounding and
+partner rules unchanged:
+
+| Agent | Tools |
+| --- | --- |
+| `beacongrid_desk` (front) | `website_search_agent_directory`, `website_get_registry_state`, `website_probe_agent_site`, `website_preview_trust_pin`, `pin_clerk`, `http://localhost:8083/fieldcraft` |
+| `pin_clerk` | `website_preview_trust_pin`, `website_commit_trust_pin` |
+
+The clerk alone holds the irreversible pin ("separate permissions" in the skill's
+network design), so the agent talking to the visitor cannot pin by mistake.
+
+| Action | Effect | Wraps | Shared |
+| --- | --- | --- | --- |
+| `search_agent_directory` | read | `TrustRegistry.search` | bridge, `*` |
+| `get_registry_state` | read | `TrustRegistry.getState` (the bridge copy leaves out the visitor's ledger) | bridge, `*` |
+| `probe_agent_site` | read | `probeSite` live, or the dated snapshot | page only |
+| `preview_trust_pin` | read | live probe + pin pre-check: `version`, `manifestSha256`, `trustScore`, blockers | page only |
+| `commit_trust_pin` | irreversible | re-runs the preview, refuses a stale `expectedVersion` or a changed `expectedManifestSha256`, signs the receipt | page only |
+
+### Trust Passport
+
+Eleven checks, weights summing to 100. A check that could not run is **unchecked** and
+earns 0; nothing is ever shown green without evidence.
+
+| Check | Points |
+| --- | --- |
+| HTTPS (loopback HTTP: 3 of 5) | 5 |
+| `agent-manifest.json` readable from another origin | 15 |
+| Manifest names network, front agent, network file, router, peer policy, static deployment | 10 |
+| Network definition readable, front agent present | 15 |
+| Closed peer policy | 10 |
+| No credential-like values in public files | 5 |
+| Action bridge answers this origin (runtime `ActionBridgeClient`, sandboxed frame) | 10 |
+| No `write`/`irreversible` action shared with an unrelated origin | 10 |
+| Discovery files (`agent-mcp.json`, `.well-known/nsdeploy.json`) | 5 |
+| `links.json` | 5 |
+| Publisher attestation: signature, key fingerprint, SHA-256 of every signed file | 10 |
+
+Tiers: **Attested** (≥80 with a valid attestation bound to the probed origin),
+**Conformant** (≥60), **Partial**, **Tampered** (attestation fails; score capped at 20),
+**CORS-blocked** and **Unreachable** (score 0). A failed read is diagnosed exactly: an
+opaque `no-cors` request separates "the server answered without CORS" from "could not
+connect". Probes send no credentials.
+
+Fieldcraft Optical scores 98/100 locally; the only deduction is loopback HTTP.
+
+### Pins and the ledger
+
+A pin is a receipt `{base, origin, network, manifestSha256, networkSha256,
+publisherKeyFingerprint, trustScore, tier, at, seq, prevReceiptSha256}` signed with an
+ECDSA P-256 key generated in the browser, kept non-extractable in IndexedDB. Receipts
+chain by digest; **Verify chain** checks every signature, digest and link; a revocation
+is a new receipt. This is trust on first use, the SSH `known_hosts` model: a later probe
+that finds a different manifest digest shows as a rotation in the preview.
+
+### Publisher attestations
+
+`npm run build:networks` signs each site's `agent-manifest.json`, network file,
+`links.json`, `agent-mcp.json`, `bridge/agent-manifest.json`, `bridge/bridge-actions.js`
+and `site-actions.js` into `attestation.json`, with keys kept in `.keys/` (git-ignored,
+never published; a fresh clone makes its own). Fieldcraft's page verifies its own
+attestation on load, as any other site can.
+
+## MVP Profile 0.3 conformance
+
+- Data-only networks built with the skill's own builder: **0 errors, 0 warnings** on both
+  sites (`npm run verify` runs `build_network.mjs --check`).
+- `runtime/` in both sites is byte-identical to the skill's (checked by test against the
+  reference checkout and recorded checksums).
+- Manifest, network, `links.json`, discovery files and action bridge published; peer
+  policy closed; partner listed in `allowed_peers` with a consent-card label.
+- BYOK through the unmodified runtime (Otari, OpenRouter, OpenAI, Anthropic and other
+  OpenAI-compatible routers); the key stays in the visitor's browser.
+- A two-agent network that calls grounded site actions and, after consent, a second
+  origin's network (Fieldcraft Optical) run in the caller's browser.
+- Irreversible actions confirmed by the visitor after a read-only check; reads shared
+  with `*` return only public data; writes are never shared with `*`
+  (`agentify-dom` refuses it).
+
+## Linked site
+
+- **Partner network URL:** `http://localhost:8083/fieldcraft` (local). Serve both sites
+  with `npm run serve`.
+- **The consent card** shows "Fieldcraft Optical", its host and the first 140 characters
+  of the request before anything is fetched. **Always allow** skips the card for that host
+  until the page is reloaded.
+- **Requests** hold one service and a quantity, such as "price and ready date for one lens
+  autofocus calibration". The agent is told never to put names, emails, phone numbers or
+  booking codes in a request; the runtime does not filter it, so check the card.
+- Fieldcraft's network runs in this browser, on the visitor's key, with only the two reads
+  its bridge shares. A call costs more than the card's token estimate.
+- Other agent sites that call BeaconGrid's network get its two shared reads and no page
+  tools; their visitors also get a card for Fieldcraft if BeaconGrid's agent asks it.
+
+## Hosting
+
+```sh
+PAGES_URL=https://<you>.github.io/<repo>/ npm run build:pages
+```
+
+writes `docs/` (BeaconGrid at `docs/index.html`, Fieldcraft at `docs/demo-shop/`, the
+library at `docs/packages/agentify-dom/`, `docs/.nojekyll` so `.well-known/` is
+published), points the partner tool, its label and `allowed_peers` at the hosted
+Fieldcraft, rebuilds both networks with the official builder and signs both attestations
+for the hosted origin. Without `PAGES_URL`, the copy keeps the localhost partner and
+prints a warning. The `docs/` in this repository was built without it.
+
+GitHub Pages sends `Access-Control-Allow-Origin: *` on every file and does not block
+framing, which is what the public files and `bridge/` need. On other hosts, follow
+"Static hosting" in the skill's `bundle_and_hosting.md` (CORS on the agent files and
+`attestation.json` plus the files it signs; the worker CSP on `runtime/sandbox-worker.js`).
+
+Once hosted, the network URLs are `<base>/beacongrid` and `<base>/demo-shop/fieldcraft`,
+for the [NANDA Index](https://nandaindex.org/) or a pull request to `agentic_websites.md`.
+
+## Limits
+
+- Snapshot facts (358 sites) were read once from Node on 2026-12-28, so the CORS column
+  there reflects the header, not a browser read. **Probe live** re-checks from the browser.
+- Categories are assigned by keyword scoring and are marked "(auto)".
+- A Trust Passport checks published files and shared actions. It cannot tell whether an
+  agent's instructions are honest; the agent says so.
+- The ledger and its key live in one browser profile; clearing site data removes them.
+- The bridge check and test-calls need a browser; in Node they are reported as unchecked.
+- The runtime's limits apply: `write` actions run without a dialog; partner calls are
+  capped at 4 per message; a partner that never answers leaves the chat waiting; the
+  network file, instructions included, is public; the LLM provider must allow CORS.
+
+## License
+
+MIT (see `LICENSE`). The `runtime/` folders are the agentify-website runtime, Apache 2.0.

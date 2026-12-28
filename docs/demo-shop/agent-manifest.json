@@ -1,0 +1,84 @@
+{
+  "brand": "Fieldcraft Optical Bench",
+  "networks": [
+    {
+      "name": "fieldcraft",
+      "front_man": "fieldcraft_bench",
+      "hocon": "./fieldcraft.network.json",
+      "description": "Ask Fieldcraft Optical about lens calibration, sensor cleaning, rangefinder and shutter service: prices, turnaround dates, and reserving a bench slot.",
+      "tags": [
+        "agentified-website",
+        "agentify-dom",
+        "camera-repair",
+        "callable-by-peers"
+      ],
+      "sample_queries": [
+        "What does a lens autofocus calibration cost, and how long does it take?",
+        "Quote three rangefinder alignments with rush service, dropped off on the next working day.",
+        "Add one sensor clean for my Fujifilm X-T4 to the job ticket.",
+        "Add one shutter service to my ticket and reserve it for drop-off on the next working day. I'm Alex Kim, alex@example.com.",
+        "Can you repair my phone camera or send me a prepaid shipping label?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Local agents and page-local actions only. Other sites may call this network; its bridge shares two public reads."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "fieldcraft",
+    "front_man": "fieldcraft_bench",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#111827"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "fieldcraft",
+        "front_man": "fieldcraft_bench",
+        "aliases": [
+          "fieldcraft",
+          "fieldcraft_bench"
+        ],
+        "url": "fieldcraft"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "list_calibration_services",
+      "estimate_turnaround",
+      "get_ticket_state",
+      "add_ticket_item",
+      "remove_ticket_item",
+      "reserve_job_ticket"
+    ]
+  }
+}

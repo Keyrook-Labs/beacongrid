@@ -1,0 +1,521 @@
+// BeaconGrid's page UI: the directory, the verifier report, the ledger, the agentify-dom
+// playground and the walkthrough. Every value read from another site goes into the page
+// through textContent, never as HTML.
+import { CATEGORIES, SNAPSHOT_TIERS, entryView, localPeerBase, snapshotTier } from "./registry-core.js";
+import { DIRECTORY_META } from "./directory-data.js";
+import { browserBridgeCall } from "./verifier.js";
+
+/** Make an element: h("td", {class: "mono", title: "..."}, "text", child). */
+export function h(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props || {})) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key === "class") node.className = value;
+    else if (key === "on") for (const [event, fn] of Object.entries(value)) node.addEventListener(event, fn);
+    else if (key in node && typeof value !== "string") node[key] = value;
+    else node.setAttribute(key, value === true ? "" : String(value));
+  }
+  for (const child of children.flat(Infinity)) {
+    if (child === null || child === undefined || child === false) continue;
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+const $ = (selector) => document.querySelector(selector);
+const short = (hex, n = 12) => (hex ? `${hex.slice(0, n)}…${hex.slice(-4)}` : "—");
+const hostOf = (url) => { try { const u = new URL(url); return `${u.host}${u.pathname === "/" ? "" : u.pathname}`; } catch { return String(url); } };
+
+export const TIER_LABEL = { reachable: "Reachable", "cors-missing": "No CORS", unreachable: "Unreachable", invalid: "Invalid JSON", "local-peer": "Local peer" };
+const MARK = { pass: "✓", partial: "◐", warn: "!", fail: "✕", unchecked: "–", info: "i" };
+
+/** A small status badge, colored by class. */
+export function badge(kind, text) {
+  return h("span", { class: `badge ${kind}` }, text);
+}
+
+/** The score as a number over 100 and the tier. */
+function scoreBlock(passport, large = false) {
+  return h("div", { class: `score ${large ? "large" : ""}` },
+    h("span", { class: "score-num mono" }, String(passport.score), h("span", { class: "of" }, "/100")),
+    badge(`tier-${passport.tier}`, passport.tierLabel || passport.tier),
+  );
+}
+
+function checkRows(passport, withDetail = true) {
+  return passport.checks.map((c) => h("tr", { class: `check ${c.status}` },
+    h("td", { class: `mark ${c.status}`, title: c.status, "aria-label": c.status }, MARK[c.status] || "?"),
+    h("td", {}, h("span", { class: "check-label" }, c.label), withDetail ? h("span", { class: "check-detail" }, c.detail) : null),
+    h("td", { class: "num mono" }, `${c.points}/${c.weight}`),
+  ));
+}
+
+/** Example arguments for a shared read, from its schema: enum[0], minimum, false. */
+export function sampleArgs(schema) {
+  const args = {};
+  for (const key of schema?.required || []) {
+    const s = schema.properties[key] || {};
+    if (s.enum) args[key] = s.enum[0];
+    else if (s.type === "integer" || s.type === "number") args[key] = s.minimum ?? 1;
+    else if (s.type === "boolean") args[key] = false;
+    else args[key] = "";
+  }
+  return args;
+}
+
+export class BeaconUI {
+  static filters = { query: "", capability: "", tiers: new Set(), category: "", callable: false };
+  static selectedId = null;
+  static reportBase = null;
+  static previews = new Map();
+
+  static start(App) {
+    BeaconUI.App = App;
+    BeaconUI.registry = App.registry;
+    BeaconUI.page = App.page;
+    $("#origin-note").textContent = `origin ${location.origin}`;
+    BeaconUI.setupTabs();
+    BeaconUI.setupDirectory();
+    BeaconUI.setupVerifier();
+    BeaconUI.setupLedger();
+    BeaconUI.registry.onChange(BeaconUI.onRegistryChange);
+    BeaconUI.renderMeta();
+    import("./playground.js").then((m) => m.Playground.mount()).catch((error) => console.error("Playground failed", error));
+    import("./walkthrough.js").then((m) => m.Walkthrough.mount(App)).catch((error) => console.error("Walkthrough failed", error));
+    BeaconUI.applyDeepLink();
+  }
+
+  /** ?tab=verifier&probe=<url>&select=<id> opens a tab, selects a site and probes it. */
+  static applyDeepLink() {
+    const params = new URLSearchParams(location.search);
+    const hash = location.hash.replace("#", "");
+    const tab = params.get("tab") || (["directory", "verifier", "ledger", "playground", "agent"].includes(hash) ? hash : "directory");
+    BeaconUI.selectTab(tab, false);
+    const select = params.get("select");
+    if (select) BeaconUI.select(select);
+    const probe = params.get("probe");
+    if (probe) {
+      const target = probe === "fieldcraft" ? localPeerBase(location.href) : probe;
+      if (tab === "verifier") BeaconUI.runReport(target);
+      else BeaconUI.probeSelected(target);
+    }
+  }
+
+  static onRegistryChange() {
+    BeaconUI.renderMeta();
+    BeaconUI.renderLedger();
+    if (BeaconUI.selectedId) BeaconUI.renderInspector();
+  }
+
+  static renderMeta() {
+    const summary = BeaconUI.registry.summary();
+    const pins = BeaconUI.registry.ledger.activePins().length;
+    const items = [
+      ["listed", summary.indexed],
+      ["reachable", summary.tiers.reachable || 0],
+      ["callable", summary.callableByPeers],
+      ["snapshot", DIRECTORY_META.snapshotAt.slice(0, 10)],
+      ["ledger", `v${BeaconUI.registry.version}`],
+    ];
+    $("#registry-meta").replaceChildren(...items.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", { class: "mono" }, String(v)))));
+    $("#ledger-count").textContent = String(pins);
+  }
+
+  // ---- Tabs ----
+  static setupTabs() {
+    for (const tab of document.querySelectorAll("[role=tab]")) {
+      tab.addEventListener("click", () => BeaconUI.selectTab(tab.dataset.tab));
+      tab.addEventListener("keydown", (event) => {
+        const tabs = [...document.querySelectorAll("[role=tab]")];
+        const i = tabs.indexOf(tab);
+        if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+          const next = tabs[(i + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+          next.focus();
+          BeaconUI.selectTab(next.dataset.tab);
+        }
+      });
+    }
+    window.addEventListener("hashchange", () => {
+      const name = location.hash.replace("#", "");
+      if (document.querySelector(`[data-tab="${name}"]`)) BeaconUI.selectTab(name, false);
+    });
+  }
+
+  static selectTab(name, updateHash = true) {
+    for (const tab of document.querySelectorAll("[role=tab]")) {
+      const on = tab.dataset.tab === name;
+      tab.setAttribute("aria-selected", String(on));
+      tab.tabIndex = on ? 0 : -1;
+      document.getElementById(tab.getAttribute("aria-controls")).hidden = !on;
+    }
+    if (updateHash && location.hash !== `#${name}`) history.replaceState(null, "", `${location.pathname}${location.search}#${name}`);
+  }
+
+  // ---- Directory ----
+  static setupDirectory() {
+    const summary = BeaconUI.registry.summary();
+    const tiers = $("#dir-tiers");
+    for (const tier of SNAPSHOT_TIERS) {
+      if (!summary.tiers[tier]) continue;
+      const box = h("input", { type: "checkbox", value: tier, on: { change: () => { box.checked ? BeaconUI.filters.tiers.add(tier) : BeaconUI.filters.tiers.delete(tier); BeaconUI.renderList(); } } });
+      tiers.append(h("label", { class: "option" }, box, h("span", {}, TIER_LABEL[tier]), h("span", { class: "n mono" }, String(summary.tiers[tier]))));
+    }
+    const cats = $("#dir-categories");
+    const all = h("button", { type: "button", class: "option-button on", "data-category": "", on: { click: () => BeaconUI.setCategory("") } }, h("span", {}, "All"), h("span", { class: "n mono" }, String(summary.indexed)));
+    cats.append(all);
+    for (const category of CATEGORIES) {
+      if (!summary.categories[category]) continue;
+      cats.append(h("button", { type: "button", class: "option-button", "data-category": category, on: { click: () => BeaconUI.setCategory(category) } }, h("span", {}, category), h("span", { class: "n mono" }, String(summary.categories[category]))));
+    }
+    let timer;
+    const typed = () => { clearTimeout(timer); timer = setTimeout(() => { BeaconUI.filters.query = $("#dir-query").value; BeaconUI.filters.capability = $("#dir-capability").value; BeaconUI.renderList(); }, 120); };
+    $("#dir-query").addEventListener("input", typed);
+    $("#dir-capability").addEventListener("input", typed);
+    $("#dir-callable").addEventListener("change", (event) => { BeaconUI.filters.callable = event.target.checked; BeaconUI.renderList(); });
+    $("#dir-source").replaceChildren("Source: ", h("a", { href: DIRECTORY_META.source }, "cognizant-ai-labs/agentic-web · agentic_websites.md"), ` · snapshot read from Node on ${DIRECTORY_META.snapshotAt.slice(0, 16).replace("T", " ")} UTC · Probe live re-checks from your browser.`);
+    BeaconUI.renderList();
+    BeaconUI.select("fieldcraft-optical");
+  }
+
+  static setCategory(category) {
+    BeaconUI.filters.category = category;
+    for (const button of document.querySelectorAll("#dir-categories .option-button")) button.classList.toggle("on", button.dataset.category === category);
+    BeaconUI.renderList();
+  }
+
+  /** The page lists every match; the search action caps its result at 25 for the model. */
+  static filterAll() {
+    const f = BeaconUI.filters;
+    const words = f.query.toLowerCase().split(/\s+/).filter(Boolean);
+    const cap = f.capability.toLowerCase().replace(/^website_/, "");
+    const rank = (e) => (e.local ? 0 : snapshotTier(e) === "reachable" ? (e.snapshot.bridgeShares ? 1 : 2) : 3);
+    return BeaconUI.registry.entries.filter((e) => {
+      const snap = e.snapshot || {};
+      if (f.category && e.category !== f.category) return false;
+      if (f.tiers.size && !f.tiers.has(snapshotTier(e))) return false;
+      if (f.callable && snap.bridgeShares !== true) return false;
+      if (cap && !(snap.agentTools || []).some((t) => t.toLowerCase().includes(cap))) return false;
+      const hay = `${e.name} ${e.description} ${e.category} ${e.url} ${(snap.agentTools || []).join(" ")}`.toLowerCase();
+      return words.every((w) => hay.includes(w));
+    }).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+  }
+
+  static renderList() {
+    const entries = BeaconUI.filterAll();
+    $("#dir-count").textContent = `${entries.length} of ${BeaconUI.registry.entries.length}`;
+    const rows = entries.map((e) => {
+      const tier = snapshotTier(e);
+      const tools = e.snapshot?.agentTools?.length || 0;
+      const row = h("tr", { class: `row ${e.id === BeaconUI.selectedId ? "selected" : ""}`, tabindex: "0", "data-id": e.id, "aria-selected": String(e.id === BeaconUI.selectedId),
+        on: { click: () => BeaconUI.select(e.id), keydown: (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); BeaconUI.select(e.id); } } } },
+        h("td", {}, h("span", { class: "site-name" }, e.name, e.local ? h("span", { class: "local-tag mono" }, "this repo") : null), h("span", { class: "site-host mono" }, hostOf(e.base))),
+        h("td", { class: "cat" }, e.category),
+        h("td", {}, badge(`snap-${tier}`, TIER_LABEL[tier])),
+        h("td", { class: "num mono" }, tools ? `${tools}${e.snapshot.bridgeShares ? " ⇄" : ""}` : "—"),
+      );
+      return row;
+    });
+    $("#dir-rows").replaceChildren(...rows);
+    if (!rows.length) $("#dir-rows").append(h("tr", {}, h("td", { colspan: "4", class: "muted empty-row" }, "No site matches these filters.")));
+  }
+
+  static select(id) {
+    BeaconUI.selectedId = id;
+    for (const row of document.querySelectorAll("#dir-rows tr.row")) {
+      const on = row.dataset.id === id;
+      row.classList.toggle("selected", on);
+      row.setAttribute("aria-selected", String(on));
+    }
+    BeaconUI.renderInspector();
+  }
+
+  static entry() {
+    return BeaconUI.registry.entries.find((e) => e.id === BeaconUI.selectedId) || null;
+  }
+
+  static renderInspector() {
+    const panel = $("#inspector");
+    const entry = BeaconUI.entry();
+    if (!entry) { panel.replaceChildren(h("p", { class: "muted empty" }, "Select a site.")); return; }
+    const view = entryView(entry);
+    const snap = entry.snapshot || {};
+    const passport = BeaconUI.registry.passportFor(entry.base);
+    const facts = [
+      ["Network URL", view.networkUrl || "—", "mono"],
+      ["Manifest", view.manifestUrl, "mono"],
+      ["Snapshot", entry.local ? "Ships with BeaconGrid; probe it live." : `${TIER_LABEL[snapshotTier(entry)]}${snap.cors ? ` · CORS ${snap.cors}` : ""}${snap.peerPolicy ? ` · peers ${snap.peerPolicy}` : ""}`],
+      ["Snapshot SHA-256", snap.manifestSha256 ? short(snap.manifestSha256, 16) : "—", "mono"],
+    ];
+    if (entry.team) facts.push(["Team", entry.team]);
+    panel.replaceChildren(
+      h("div", { class: "insp-head" },
+        h("h2", {}, entry.name),
+        h("a", { class: "mono site-link", href: entry.url, target: "_blank", rel: "noopener noreferrer" }, hostOf(entry.url)),
+      ),
+      h("p", { class: "insp-desc" }, entry.description),
+      h("dl", { class: "kv compact" }, facts.map(([k, v, cls]) => [h("dt", {}, k), h("dd", { class: cls || "", title: k.includes("SHA") ? snap.manifestSha256 || "" : v }, v)])),
+      view.declaredActions.length ? h("div", { class: "chips" }, h("span", { class: "chips-label" }, view.callableByPeers ? "Declared actions · bridge shares" : "Declared actions"), ...view.declaredActions.map((a) => h("code", { class: "chip" }, a))) : null,
+      h("div", { class: "buttons" },
+        h("button", { type: "button", id: "insp-probe", on: { click: () => BeaconUI.probeSelected(entry.base) } }, passport ? "Probe again" : "Probe live"),
+        h("button", { type: "button", class: "secondary", on: { click: () => { BeaconUI.selectTab("verifier"); BeaconUI.runReport(entry.base); } } }, "Full report"),
+      ),
+      h("div", { id: "insp-passport", class: "insp-passport" }, passport ? BeaconUI.compactPassportView(passport) : h("p", { class: "muted small" }, "Not probed in this session. Probe live reads its files from your browser and scores a Trust Passport.")),
+    );
+  }
+
+  static compactPassportView(p) {
+    if (!p.ok) {
+      return h("div", { class: "passport compact" }, scoreBlock(p), h("p", { class: "diag" }, p.reason));
+    }
+    return h("div", { class: "passport compact" },
+      h("div", { class: "passport-top" }, scoreBlock(p), h("dl", { class: "pin-mini" }, h("dt", {}, "manifest sha256"), h("dd", { class: "mono", title: p.manifestSha256 }, short(p.manifestSha256, 20)))),
+      h("table", { class: "checks" }, h("tbody", {}, checkRows(p, false))),
+      p.blockers.length ? h("p", { class: "diag" }, p.blockers.join(" ")) : null,
+    );
+  }
+
+  static async probeSelected(base) {
+    const slot = $("#insp-passport");
+    const button = $("#insp-probe");
+    if (button) { button.disabled = true; button.textContent = "Probing…"; }
+    if (slot) slot.replaceChildren(h("p", { class: "muted small" }, `Reading ${hostOf(base)} from your browser…`));
+    await BeaconUI.page.probe_agent_site({ url: base });
+    BeaconUI.renderInspector();
+  }
+
+  // ---- Verifier ----
+  static setupVerifier() {
+    $("#probe-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      BeaconUI.runReport($("#probe-url").value);
+    });
+    const picks = [
+      ["Fieldcraft Optical", localPeerBase(location.href)],
+      ["BeaconGrid (this site)", new URL("./", location.href).href],
+      ["Agent Atlas", "https://agent-atlas-phi.vercel.app/"],
+      ["NandaSeal", "https://cocvn157.github.io/nanda-seal/"],
+      ["Challenge site", "https://worldwideagenticweb.org/wp-content/plugins/wwaw-agent-widget/assets/worldwide_agentic_web_widget/v1.0.9/worldwide_agentic_web_widget.network.json"],
+    ];
+    $("#probe-quick").replaceChildren(h("span", { class: "muted" }, "Try:"), ...picks.map(([label, url]) => h("button", { type: "button", class: "link", on: { click: () => { $("#probe-url").value = url; BeaconUI.runReport(url); } } }, label)));
+  }
+
+  static async runReport(url) {
+    $("#probe-url").value = url;
+    const report = $("#report");
+    const button = $("#probe-button");
+    button.disabled = true;
+    button.textContent = "Probing…";
+    report.replaceChildren(h("p", { class: "muted empty" }, `Reading ${url} from your browser: manifest, network, links, discovery files, attestation and action bridge…`));
+    try {
+      const compact = await BeaconUI.page.probe_agent_site({ url });
+      const passport = compact.base ? BeaconUI.registry.passportFor(compact.base) : null;
+      BeaconUI.reportBase = passport?.base || null;
+      report.replaceChildren(passport ? BeaconUI.fullReport(passport) : h("p", { class: "diag" }, compact.reason || "The probe failed."));
+    } finally {
+      button.disabled = false;
+      button.textContent = "Probe live";
+    }
+  }
+
+  static fullReport(p) {
+    const files = [["agent-manifest.json", p.files.manifest], ["network", p.files.network], ["links.json", p.files.links], ["agent-mcp.json", p.files.agentMcp], [".well-known/nsdeploy.json", p.files.wellKnown], ["attestation.json", p.files.attestation]];
+    const left = h("div", { class: "report-left" },
+      h("div", { class: "report-head" },
+        h("div", {}, h("h2", {}, p.brand || p.networkName || hostOf(p.base || p.input)), h("p", { class: "mono muted" }, p.networkUrl || p.base || p.input), p.description ? h("p", { class: "small" }, p.description) : null),
+        scoreBlock(p, true),
+      ),
+      h("table", { class: "checks full" }, h("thead", {}, h("tr", {}, h("th", { scope: "col" }, h("span", { class: "visually-hidden" }, "Status")), h("th", { scope: "col" }, "Check"), h("th", { scope: "col", class: "num" }, "Points"))), h("tbody", {}, checkRows(p, true))),
+      h("p", { class: "mono muted small" }, `Probed ${p.probedAt.replace("T", " ").slice(0, 19)} UTC from ${p.callerOrigin}. Weights add to 100; an unchecked item earns nothing.`),
+    );
+    const right = h("div", { class: "report-right" });
+    if (p.ok) {
+      right.append(
+        h("section", { class: "block" }, h("h3", {}, "Pins"),
+          h("dl", { class: "kv compact" },
+            h("dt", {}, "manifest sha256"), h("dd", { class: "mono hash" }, p.manifestSha256),
+            h("dt", {}, "network sha256"), h("dd", { class: "mono hash" }, p.networkSha256 || "—"),
+            h("dt", {}, "agents"), h("dd", { class: "mono" }, (p.agents || []).join(", ") || "—"),
+            h("dt", {}, "allowed peers"), h("dd", { class: "mono" }, (p.allowedPeers || []).join(", ") || "none"),
+          ),
+          h("div", { id: "pin-box", class: "pin-box" }, BeaconUI.pinBox(p)),
+        ),
+        h("section", { class: "block" }, h("h3", {}, "Public files"),
+          h("table", { class: "files" }, h("tbody", {}, files.filter(([, f]) => f).map(([name, f]) => h("tr", {},
+            h("td", { class: "mono" }, name),
+            h("td", {}, f.ok ? badge("ok", String(f.status)) : badge("bad", f.kind === "http" ? String(f.status) : f.kind)),
+            h("td", { class: "mono muted", title: f.sha256 || f.error || "" }, f.ok ? short(f.sha256, 10) : (f.error || "").slice(0, 48)),
+          )))),
+        ),
+        BeaconUI.bridgeBlock(p),
+        BeaconUI.attestationBlock(p),
+      );
+    }
+    return h("div", { class: "report-grid" }, left, right);
+  }
+
+  static bridgeBlock(p) {
+    const block = h("section", { class: "block" }, h("h3", {}, "Action bridge"));
+    const b = p.bridge || {};
+    if (b.status !== "connected") {
+      block.append(h("p", { class: "small muted" }, b.reason || "Not checked."));
+      return block;
+    }
+    if (!b.actions.length) block.append(h("p", { class: "small muted" }, "Connected; shares no actions with this origin."));
+    for (const action of b.actions) {
+      const args = h("textarea", { class: "mono args", rows: "2", spellcheck: "false", "aria-label": `Arguments for ${action.name}` });
+      args.value = JSON.stringify(sampleArgs(action.inputSchema));
+      const out = h("pre", { class: "code call-out", hidden: true });
+      const call = h("button", { type: "button", class: "small", disabled: action.effect !== "read", title: action.effect === "read" ? "Runs the read on the site's own origin, in a hidden frame" : "Changes open in the site's own window; BeaconGrid never calls them" , on: { click: async () => {
+        let parsed;
+        try { parsed = JSON.parse(args.value || "{}"); } catch { out.hidden = false; out.textContent = "Arguments must be JSON."; return; }
+        call.disabled = true;
+        out.hidden = false;
+        out.textContent = `Calling ${action.name} on ${new URL(b.url).origin}…`;
+        const result = await browserBridgeCall(b.url, action.name, parsed);
+        out.textContent = JSON.stringify(result.ok ? result.value : { error: result.reason }, null, 2).slice(0, 6000);
+        call.disabled = false;
+      } } }, "Test-call");
+      block.append(h("div", { class: "bridge-action" },
+        h("div", { class: "bridge-row" }, h("code", {}, action.name), badge(`effect-${action.effect}`, action.effect), call),
+        action.effect === "read" ? args : null,
+        out,
+      ));
+    }
+    return block;
+  }
+
+  static attestationBlock(p) {
+    const a = p.attestation || {};
+    const block = h("section", { class: "block" }, h("h3", {}, "Publisher attestation"));
+    if (!a.present) {
+      block.append(h("p", { class: "small muted" }, a.reason || "None."));
+      return block;
+    }
+    block.append(
+      h("dl", { class: "kv compact" },
+        h("dt", {}, "publisher"), h("dd", {}, a.publisher?.name || "—"),
+        h("dt", {}, "key"), h("dd", { class: "mono hash" }, a.keyFingerprint || "—"),
+        h("dt", {}, "signature"), h("dd", {}, a.signatureValid ? badge("ok", "ECDSA P-256 valid") : badge("bad", "invalid")),
+        h("dt", {}, "issued"), h("dd", { class: "mono" }, a.issuedAt || "—"),
+        h("dt", {}, "origins"), h("dd", { class: "mono" }, a.origins?.join(", ") || "any"),
+      ),
+      h("table", { class: "files" }, h("tbody", {}, (a.subjects || []).map((s) => h("tr", {},
+        h("td", { class: "mono" }, s.path),
+        h("td", {}, s.status === "match" ? badge("ok", "match") : badge("bad", s.status)),
+        h("td", { class: "mono muted", title: `expected ${s.expected}\nactual ${s.actual || "unreadable"}` }, short(s.expected, 10)),
+      )))),
+    );
+    return block;
+  }
+
+  static pinBox(p) {
+    const current = BeaconUI.registry.ledger.latestFor(p.base);
+    const status = current ? (current.payload.kind === "pin" ? `Pinned (#${current.payload.seq}) at sha256 ${short(current.payload.manifestSha256, 10)}` : `Revoked (#${current.payload.seq})`) : "Not pinned in this browser.";
+    const box = [h("p", { class: "small" }, status)];
+    box.push(h("button", { type: "button", on: { click: () => BeaconUI.pinFlow(p.base) } }, "Pin with signed receipt…"), h("span", { class: "badge effect-irreversible" }, "irreversible"));
+    return box;
+  }
+
+  /** The page's own pin flow: the same preview and commit the agent uses, after a dialog. */
+  static async pinFlow(base) {
+    const box = $("#pin-box");
+    box.replaceChildren(h("p", { class: "small muted" }, "Running the pre-check: probing the site again…"));
+    const preview = await BeaconUI.page.preview_trust_pin({ url: base });
+    const passport = BeaconUI.registry.passportFor(base);
+    if (!preview.ok) {
+      box.replaceChildren(h("p", { class: "diag" }, preview.reason), ...(passport ? BeaconUI.pinBox(passport) : []));
+      return;
+    }
+    const confirmed = await BeaconUI.confirmDialog(BeaconUI.pinDialogContent(preview, { url: base, expectedVersion: preview.version, expectedManifestSha256: preview.manifestSha256 }, location.origin));
+    if (!confirmed) {
+      box.replaceChildren(h("p", { class: "small muted" }, "Not pinned."), ...BeaconUI.pinBox(passport));
+      return;
+    }
+    const result = await BeaconUI.page.commit_trust_pin({ url: base, expectedVersion: preview.version, expectedManifestSha256: preview.manifestSha256 });
+    box.replaceChildren(h("p", { class: result.ok ? "small ok-text" : "diag" }, result.ok ? `Pinned as receipt #${result.seq} · ${short(result.receiptSha256, 12)}` : result.reason), ...BeaconUI.pinBox(BeaconUI.registry.passportFor(base) || passport));
+  }
+
+  /** What the pin dialog says: shared by the page's button and the assistant (site.js). */
+  static pinDialogContent(preview, args, origin) {
+    return {
+      title: "Pin this site in your Trusted Peers Ledger?",
+      sentence: "BeaconGrid will sign a receipt in this browser that binds the site to the manifest digest below. It cannot be deleted; a later revocation is a new receipt.",
+      confirm: "Sign and pin",
+      decline: "Don't pin",
+      details: {
+        Site: preview.base,
+        Network: preview.networkName || "—",
+        "Manifest SHA-256": preview.manifestSha256,
+        "Trust score": `${preview.trustScore}/100 (${preview.tierLabel})`,
+        "Publisher key": preview.publisherKeyFingerprint || "No verified attestation",
+        "Replaces pin": preview.rotation ? `#${preview.rotation.previousSeq} at ${preview.rotation.previousManifestSha256.slice(0, 16)}…` : "None",
+        "Ledger version": String(preview.version),
+      },
+      exact: `commit_trust_pin on ${origin} (irreversible)\n${JSON.stringify(args, null, 2)}`,
+    };
+  }
+
+  /** A confirmation dialog: question, sentence, details, exact call, two named buttons. */
+  static confirmDialog(content) {
+    return new Promise((resolve) => {
+      const dialog = h("dialog", { class: "assistant-review", "aria-labelledby": "assistant-review-title" });
+      const title = h("h2", { id: "assistant-review-title", tabindex: "-1" }, content.title);
+      title.autofocus = true;
+      const list = h("dl", {}, Object.entries(content.details || {}).map(([k, v]) => [h("dt", {}, k), h("dd", { class: /SHA|key/.test(k) ? "mono" : "" }, String(v))]));
+      const exact = h("details", {}, h("summary", {}, "Technical details"), h("pre", {}, content.exact));
+      const yes = h("button", { type: "button", on: { click: () => dialog.close("confirm") } }, content.confirm);
+      const no = h("button", { type: "button", class: "assistant-decline", on: { click: () => dialog.close("decline") } }, content.decline);
+      dialog.addEventListener("close", () => { dialog.remove(); resolve(dialog.returnValue === "confirm"); });
+      dialog.append(title, h("p", {}, content.sentence), list, exact, yes, no);
+      document.body.append(dialog);
+      dialog.showModal();
+    });
+  }
+
+  // ---- Ledger ----
+  static setupLedger() {
+    $("#ledger-verify").addEventListener("click", BeaconUI.verifyLedger);
+    $("#ledger-export").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(BeaconUI.registry.ledger.receipts, null, 2)], { type: "application/json" });
+      const a = h("a", { href: URL.createObjectURL(blob), download: "beacongrid-trusted-peers.json" });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+    BeaconUI.renderLedger();
+    BeaconUI.registry.ledger.fingerprint().then((fp) => {
+      $("#ledger-key").replaceChildren(h("dt", {}, "ledger key"), h("dd", { class: "mono", title: fp }, short(fp, 23)), h("dt", {}, "storage"), h("dd", {}, "this browser only (IndexedDB key, localStorage receipts)"), h("dt", {}, "chain"), h("dd", { id: "ledger-chain" }, "not verified yet"));
+    });
+  }
+
+  static renderLedger() {
+    const ledger = BeaconUI.registry.ledger;
+    const latest = new Map(ledger.receipts.map((r) => [r.payload.base, r.payload.seq]));
+    const rows = [...ledger.receipts].reverse().map((r) => {
+      const p = r.payload;
+      const active = p.kind === "pin" && latest.get(p.base) === p.seq;
+      return h("tr", { class: p.kind },
+        h("td", { class: "num mono" }, String(p.seq)),
+        h("td", {}, p.kind === "pin" ? badge(active ? "ok" : "muted", active ? "pin" : "pin (superseded)") : badge("bad", "revoke")),
+        h("td", {}, h("span", { class: "site-name" }, p.networkName || "—"), h("span", { class: "site-host mono" }, hostOf(p.base))),
+        h("td", { class: "mono", title: p.manifestSha256 }, short(p.manifestSha256, 16)),
+        h("td", { class: "num mono" }, p.trustScore === undefined ? "—" : String(p.trustScore)),
+        h("td", { class: "mono" }, p.at.replace("T", " ").slice(0, 16)),
+        h("td", { class: "mono muted", title: r.receiptSha256 }, short(r.receiptSha256, 10)),
+        h("td", {}, active ? h("button", { type: "button", class: "link danger", on: { click: () => BeaconUI.revoke(p.base) } }, "Revoke") : null),
+      );
+    });
+    $("#ledger-rows").replaceChildren(...rows);
+    $("#ledger-empty").hidden = rows.length > 0;
+  }
+
+  static async revoke(base) {
+    const ok = await BeaconUI.confirmDialog({ title: "Revoke this pin?", sentence: "BeaconGrid adds a signed revocation receipt. The original pin stays in the ledger's history.", confirm: "Revoke the pin", decline: "Keep the pin", details: { Site: base }, exact: `revoke on ${location.origin} (page only)\n${JSON.stringify({ base }, null, 2)}` });
+    if (ok) await BeaconUI.registry.revoke({ base });
+  }
+
+  static async verifyLedger() {
+    const result = await BeaconUI.registry.ledger.verify();
+    const cell = $("#ledger-chain");
+    if (cell) cell.replaceChildren(result.receipts.length ? badge(result.ok ? "ok" : "bad", result.ok ? `${result.receipts.length} receipts: signatures, digests and chain verify` : `broken at #${result.receipts.find((r) => !r.ok).seq}`) : "empty");
+  }
+}

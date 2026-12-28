@@ -1,0 +1,51 @@
+{
+  "type": "agentify-dom/attestation/v1",
+  "alg": "ES256",
+  "publisher": {
+    "name": "Fieldcraft Optical",
+    "contact": "bench@fieldcraft-optical.example"
+  },
+  "origins": [
+    "http://localhost:8083",
+    "http://127.0.0.1:8083"
+  ],
+  "issuedAt": "2026-12-28T07:09:03.452Z",
+  "publicKeyJwk": {
+    "crv": "P-256",
+    "kty": "EC",
+    "x": "NLfip-Ropzxt-jnD8NwH0erZ6Re4ljGjSYSF-fo6q9I",
+    "y": "c8Jhk3CWFRTlFXxSURYpQ48XsPco8tCJDH6kAYktwMs"
+  },
+  "keyFingerprint": "sha256:ea80be38b38931dcc54c066a9b0c8a863ddc8595f2d499cac813536b850c7c0b",
+  "subjects": [
+    {
+      "path": "agent-manifest.json",
+      "sha256": "b4467b4d3e47a5be4d78c741439cccb123d254946929e1b6283ac9526282070f"
+    },
+    {
+      "path": "agent-mcp.json",
+      "sha256": "12b44736355a6a644573822843148a0c5d24c368343639f6d4a78e5012b4d1f5"
+    },
+    {
+      "path": "bridge/agent-manifest.json",
+      "sha256": "71905a1126744fcbfe26f6527ca06a302235e5f667e631a10d28041aec9586e2"
+    },
+    {
+      "path": "bridge/bridge-actions.js",
+      "sha256": "42c008106c811ffbc720e9f6a054b5afad20314cf34ee5719b66c7cf2edb9063"
+    },
+    {
+      "path": "fieldcraft.network.json",
+      "sha256": "59e3337e6a7a32626a564c7474b8156d8d5ea3c4a4236badc7c985ef985ec294"
+    },
+    {
+      "path": "links.json",
+      "sha256": "761b6149265021e6b371c1a2cdee2a067fb4e5e24a819192340d12c284821a93"
+    },
+    {
+      "path": "site-actions.js",
+      "sha256": "49cd9434dbd4d8996ba9214dc8632c33fe3c385f94e0b50e4ea3b14a28c7d558"
+    }
+  ],
+  "signature": "4bC2TnRDKWGToNGm-9YUa1J0BBnyE_hxZNYJgBJbJ2pMZCGlan-GIK9WRonwhZoNkFkY_zmC2zcaF_iIBq0yRA"
+}

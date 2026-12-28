@@ -1,0 +1,24 @@
+{
+  "name": "beacongrid",
+  "version": "0.3.0",
+  "private": true,
+  "description": "BeaconGrid: trust directory, capability prober and the agentify-dom bridge for the Open Agentic Web.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build:lib": "node scripts/build-lib.mjs",
+    "build:networks": "node scripts/build-networks.mjs",
+    "build:pages": "node scripts/build-pages.mjs",
+    "snapshot": "node scripts/snapshot-directory.mjs",
+    "serve": "node scripts/serve.mjs",
+    "screenshots": "node scripts/screenshot.mjs",
+    "test": "node --test \"tests/*.test.mjs\"",
+    "verify": "node scripts/verify.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="BeaconGrid: a trust directory, live capability prober and agentify-dom playground for the Open Agentic Web. Find agentic websites, verify their public agent files and publisher signatures, and pin trusted peers.">
+    <title>BeaconGrid · Trust registry for the Open Agentic Web</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="styles.css">
+    <script type="module" src="app.js"></script>
+    <script type="module" src="site.js"></script>
+  </head>
+  <body>
+    <header class="masthead">
+      <a class="wordmark" href="./" aria-label="BeaconGrid home">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="1" y="1" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M1 8.3h22M1 15.7h22M8.3 1v22M15.7 1v22" stroke="currentColor" stroke-width="0.75"/><rect x="8.3" y="8.3" width="7.4" height="7.4" fill="#047857"/></svg>
+        <span>BeaconGrid</span>
+      </a>
+      <span class="tagline">Trust registry and capability prober for the Open Agentic Web</span>
+      <dl class="meta" id="registry-meta" aria-label="Registry status"></dl>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button role="tab" id="tab-directory" aria-controls="panel-directory" aria-selected="true" data-tab="directory">Directory</button>
+      <button role="tab" id="tab-verifier" aria-controls="panel-verifier" aria-selected="false" data-tab="verifier">Verifier</button>
+      <button role="tab" id="tab-ledger" aria-controls="panel-ledger" aria-selected="false" data-tab="ledger">Trusted peers <span class="count" id="ledger-count">0</span></button>
+      <button role="tab" id="tab-playground" aria-controls="panel-playground" aria-selected="false" data-tab="playground">agentify-dom</button>
+      <button role="tab" id="tab-agent" aria-controls="panel-agent" aria-selected="false" data-tab="agent">Discovery agent</button>
+      <span class="tabs-note mono" id="origin-note"></span>
+    </nav>
+
+    <main>
+      <!-- Directory: filters, the list, and the selected site's passport. -->
+      <section id="panel-directory" class="panel-page directory" role="tabpanel" aria-labelledby="tab-directory">
+        <aside class="filters" aria-label="Filters">
+          <label class="field">Search
+            <input id="dir-query" type="search" placeholder="calibration, deadline, attest…" maxlength="120" autocomplete="off">
+          </label>
+          <label class="field">Declared action
+            <input id="dir-capability" type="search" placeholder="estimate, search_…" maxlength="60" autocomplete="off">
+          </label>
+          <fieldset>
+            <legend>Snapshot</legend>
+            <div id="dir-tiers" class="options"></div>
+          </fieldset>
+          <label class="toggle"><input id="dir-callable" type="checkbox"> Callable by peers</label>
+          <fieldset>
+            <legend>Category <span class="muted">(auto)</span></legend>
+            <div id="dir-categories" class="options"></div>
+          </fieldset>
+        </aside>
+
+        <div class="list" aria-label="Directory">
+          <div class="list-head">
+            <h1 id="dir-title">Open Agentic Websites</h1>
+            <span class="mono muted" id="dir-count"></span>
+          </div>
+          <div class="scroll" id="dir-scroll">
+            <table class="ledger" id="dir-table">
+              <thead><tr><th scope="col">Site</th><th scope="col">Category</th><th scope="col">Snapshot</th><th scope="col" class="num">Actions</th></tr></thead>
+              <tbody id="dir-rows"></tbody>
+            </table>
+          </div>
+          <p class="source mono muted" id="dir-source"></p>
+        </div>
+
+        <aside class="inspector" id="inspector" aria-label="Selected site" aria-live="polite"></aside>
+      </section>
+
+      <!-- Verifier: probe any URL and read the full Trust Passport. -->
+      <section id="panel-verifier" class="panel-page verifier" role="tabpanel" aria-labelledby="tab-verifier" hidden>
+        <form id="probe-form" class="probe-bar">
+          <label for="probe-url" class="visually-hidden">Site URL</label>
+          <input id="probe-url" type="text" inputmode="url" placeholder="https://example.org/ · agent-manifest.json · .network.json · network URL" maxlength="300" autocomplete="off" required>
+          <button type="submit" id="probe-button">Probe live</button>
+          <div class="quick" id="probe-quick" aria-label="Examples"></div>
+        </form>
+        <div class="report" id="report">
+          <p class="empty muted">Paste any Open Agentic Website address. BeaconGrid reads its public agent files from your browser, asks its action bridge what it shares with this origin, verifies any publisher signature, and scores a Trust Passport. Nothing is sent anywhere else.</p>
+        </div>
+      </section>
+
+      <!-- Trusted peers: the visitor's signed, append-only ledger. -->
+      <section id="panel-ledger" class="panel-page ledger-page" role="tabpanel" aria-labelledby="tab-ledger" hidden>
+        <div class="ledger-head">
+          <div>
+            <h2>Trusted Peers Ledger</h2>
+            <p class="muted">Each pin is an ECDSA P-256 receipt signed by a key that lives only in this browser, binding a site to the SHA-256 of its manifest. Receipts chain by digest; a revocation is a new receipt.</p>
+          </div>
+          <dl class="kv compact" id="ledger-key"></dl>
+          <div class="buttons"><button type="button" class="secondary" id="ledger-verify">Verify chain</button><button type="button" class="secondary" id="ledger-export">Export JSON</button></div>
+        </div>
+        <div class="scroll">
+          <table class="ledger" id="ledger-table">
+            <thead><tr><th scope="col" class="num">#</th><th scope="col">Kind</th><th scope="col">Site</th><th scope="col">Manifest SHA-256</th><th scope="col" class="num">Score</th><th scope="col">Signed</th><th scope="col">Receipt</th><th scope="col"><span class="visually-hidden">Revoke</span></th></tr></thead>
+            <tbody id="ledger-rows"></tbody>
+          </table>
+          <p id="ledger-empty" class="empty muted">No pins yet. Probe a site in the Verifier and pin it, or ask the Discovery agent.</p>
+        </div>
+      </section>
+
+      <!-- agentify-dom playground. -->
+      <section id="panel-playground" class="panel-page playground" role="tabpanel" aria-labelledby="tab-playground" hidden>
+        <div class="pg-input">
+          <div class="pg-head">
+            <h2>agentify-dom playground</h2>
+            <p class="muted">Mark up any form with <code>data-oaw-*</code> attributes. agentify-dom reads the actions and writes the files <code>build_network.mjs</code> needs.</p>
+          </div>
+          <div class="pg-meta">
+            <label class="field">Site name <input id="pg-site" maxlength="60" value="Corner Bakery"></label>
+            <label class="field">Offers <input id="pg-offers" maxlength="120" value="bread, cakes and cake pre-orders"></label>
+          </div>
+          <label class="field grow">Page HTML
+            <textarea id="pg-html" spellcheck="false" aria-describedby="pg-status"></textarea>
+          </label>
+          <p class="mono muted" id="pg-status" role="status"></p>
+        </div>
+        <div class="pg-actions">
+          <h3>Detected actions</h3>
+          <table class="ledger" id="pg-actions"><thead><tr><th scope="col">Action</th><th scope="col">Effect</th><th scope="col">Parameters</th></tr></thead><tbody></tbody></table>
+          <h3>Quickstart</h3>
+          <pre class="code" id="pg-quickstart"></pre>
+        </div>
+        <div class="pg-output">
+          <div class="file-tabs" role="tablist" aria-label="Generated files" id="pg-file-tabs"></div>
+          <pre class="code output" id="pg-file" tabindex="0"></pre>
+          <div class="buttons"><button type="button" id="pg-copy">Copy</button><button type="button" class="secondary" id="pg-download">Download</button><button type="button" class="secondary" id="pg-download-all">Download all (.json bundle)</button></div>
+        </div>
+      </section>
+
+      <!-- The Discovery agent (runtime, BYOK) and the deterministic walkthrough. -->
+      <section id="panel-agent" class="panel-page agent-page" role="tabpanel" aria-labelledby="tab-agent" hidden>
+        <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
+          <h2 id="assistant-heading">Ask the Discovery agent</h2>
+          <p>It searches the directory, probes and explains a site's Trust Passport, pins sites after you confirm, and can ask the Fieldcraft Optical peer for a quote after you agree on a card.</p>
+          <p class="assistant-note">Your messages and this page's data go to the LLM provider you choose in the settings below (Otari, OpenRouter, OpenAI, Anthropic or another). Your key stays in this browser. You confirm anything that cannot be undone before it happens.</p>
+          <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
+          <div id="agent-app">
+            <div data-ns-slot="header"></div>
+            <div class="assistant-panels">
+              <div data-ns-slot="chat"></div>
+              <div data-ns-slot="agents"></div>
+            </div>
+            <div data-ns-slot="settings"></div>
+          </div>
+        </section>
+        <aside class="walkthrough" aria-labelledby="walk-heading">
+          <h2 id="walk-heading">Guided walkthrough</h2>
+          <p class="walk-label">Deterministic local walkthrough. No AI model is called: each step runs the same site action the agent would call, with the arguments shown, and prints its real result.</p>
+          <ol id="walk-steps" class="walk-steps"></ol>
+          <pre class="code walk-out" id="walk-out" tabindex="0" aria-live="polite"></pre>
+        </aside>
+      </section>
+    </main>
+  </body>
+</html>

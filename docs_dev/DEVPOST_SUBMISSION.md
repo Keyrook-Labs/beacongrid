@@ -1,0 +1,139 @@
+# Devpost submission: BeaconGrid
+
+Paste each block into the matching Devpost field. Replace `<…>` with the hosted URLs once
+`docs/` is published (`PAGES_URL=… npm run build:pages`) and the video is uploaded.
+The two optional Community Tool fields are labeled here by their form ids, #29987 and
+#29988; check the wording on the form before pasting.
+
+---
+
+## Project name
+
+BeaconGrid
+
+## Tagline (short description)
+
+Find, verify and trust agentic websites, and turn any web page into one, with a 15 KB zero-dependency library.
+
+## Website URL / Try it out
+
+- BeaconGrid: `<https://you.github.io/beacongrid/>`
+- Fieldcraft Optical (peer built with agentify-dom): `<https://you.github.io/beacongrid/demo-shop/>`
+- agentify-dom: `<https://you.github.io/beacongrid/packages/agentify-dom/agentify-dom.js>`
+- Source: `<repository URL>`
+
+## Agent URL (network URL)
+
+`<https://you.github.io/beacongrid/beacongrid>` (manifest at `<…>/agent-manifest.json`)
+
+## Video
+
+`<YouTube URL>` (1:50, script in docs_dev/DEMO_SCRIPT.md)
+
+---
+
+## About the project
+
+### Inspiration
+
+The Open Agentic Web lets one site's agent call another's. Two questions come right after:
+how does an agent find a peer that can do the job, and how does it know who it is talking
+to? We also kept seeing teams hand-write the same action registry, schema and version
+checks for every site. BeaconGrid takes on three of the challenge's prompts together: a
+directory, a trust component, and a reusable library.
+
+### What it does
+
+**Directory.** All 358 sites in the official `agentic_websites.md`, plus a local peer,
+searchable by words, by declared action name (from each site's own manifest), by category
+and by whether its bridge shares actions. Its two directory reads are shared through the
+action bridge with `callerOrigins: ["*"]`, so any other agentic site can ask BeaconGrid to
+find peers.
+
+**Live prober and Trust Passport.** From the visitor's browser, with no credentials,
+BeaconGrid reads a site's `agent-manifest.json`, network, `links.json`, discovery files and
+`attestation.json`; loads its action bridge in a sandboxed frame with the runtime's own
+client to see which actions it shares with an unrelated origin; verifies an ECDSA P-256
+publisher signature over the agent files; and scores 11 transparent checks summing to
+100. It flags writes shared with `*`, credentials in public files, open peer policies and
+tampered files, and it tells "CORS blocked" apart from "host down". A check it could not
+run earns nothing.
+
+**Trusted Peers Ledger.** Pinning re-runs the check live, refuses a stale version or a
+manifest that changed since the preview, and signs a receipt that binds the site to its
+manifest SHA-256 with a non-extractable key kept in the browser. Receipts chain by digest;
+revocation appends a new receipt.
+
+**agentify-dom.** A 14,996-byte, zero-dependency ES module. Add `data-oaw-action`,
+`data-oaw-effect`, `data-oaw-param` and `data-oaw-state` to a page, or pass JS specs, and
+get page methods that return `{ok}` or `{ok: false, field, reason}`, runtime-safe JSON
+Schemas, automatic `expectedVersion` and `expectedTotalCents` guards on irreversible
+actions, a confirmation hook that refuses before any dialog opens, ECDSA P-256 attestation
+signing and verification, and a scaffold generator whose output passes the official
+`build_network.mjs` with 0 errors and 0 warnings. BeaconGrid has a playground tab for it.
+
+**Fieldcraft Optical.** A camera repair bench built with agentify-dom: live quotes,
+working-day turnaround, a job ticket and a signed reservation. Its bridge shares its price
+and turnaround reads with every site; BeaconGrid's agent asks it after a consent card.
+
+### How we built it
+
+Both sites follow the agentify-website skill exactly: the runtime copied unchanged, HOCON
+networks built with the skill's builder (0 errors, 0 warnings on both), the template's
+grounding and partner rules, a two-agent BeaconGrid network where a clerk alone holds the
+irreversible pin, and BYOK through the runtime (Otari, OpenRouter, OpenAI, Anthropic). The
+registry, prober and ledger are DOM-free modules, so 76 `node:test` tests drive the same
+code the page runs, against the real runtime registry and the real site files. Web Crypto
+does every hash and signature; no third-party script loads.
+
+### Challenges we ran into
+
+Keeping agentify-dom under 15 KB while carrying the template's full grounding rules in the
+scaffold. Telling a CORS block from an outage, which browsers hide on purpose. Checking
+`callerOrigins` without reading another site's code: we ask its bridge, from an origin it
+does not know, what it would share.
+
+### Accomplishments that we're proud of
+
+A generated scaffold passes the official builder with zero warnings. Fieldcraft scores
+98/100 Attested, and a one-byte change to its manifest drops it to Tampered. The library
+refuses to share a write with `*`.
+
+### What we learned
+
+Trust on the open agentic web is mostly about published files and what a bridge shares
+with strangers, both of which a browser can check on its own. Whether an agent behaves
+well is a different question, and the tool should say so.
+
+### What's next for BeaconGrid
+
+Shared, signed pin lists between visitors; attestation support in more sites through
+agentify-dom; periodic snapshot refresh; an MCP facade for the directory reads.
+
+## Built with
+
+JavaScript (ES modules), Web Crypto (ECDSA P-256, SHA-256), agentify-website runtime
+(nsdeploy, Neuro SAN HOCON), Node.js `node:test`, esbuild (build only), GitHub Pages.
+
+---
+
+## Optional Community Tool, field #29987 (URL to any additional tools or services you built)
+
+`https://github.com/<HACKATHON_GITHUB_USER>/beacongrid/tree/main/packages/agentify-dom`
+
+## Optional Community Tool, field #29988 (Description of any additional tools or services you built)
+
+**agentify-dom** (14,996-byte zero-dependency ES module, MIT) turns any static web page into an Open Agentic Website in about 15 lines. It works with the official
+agentify-website runtime unchanged. Mark up forms with `data-oaw-action`,
+`data-oaw-effect="read|write|irreversible"`, `data-oaw-param` and `data-oaw-state`, or pass
+JS action specs to `createDomAgent()`. You get: page methods the page and the agent share,
+returning `{ok}` or `{ok:false, field, reason}` instead of throwing; JSON Schemas that pass
+the runtime's restricted checker; automatic `expectedVersion` and `expectedTotalCents`
+guards plus a read-only pre-check on every irreversible action; a drop-in
+`engine.onActionConfirm` that refuses with the site's reason before any dialog;
+`definitions()` for bridges that refuses to share writes with `*`; ECDSA P-256
+`signManifestAttestation()` / `verifyManifestAttestation()` so a site can prove who
+published its agent files; and `generateAgenticScaffold()`, which writes the `.hocon`,
+`agent-manifest.json`, `site-actions.js` and `links.json` that pass `build_network.mjs` with
+0 errors and 0 warnings. Try it in BeaconGrid's agentify-dom tab, or see Fieldcraft
+Optical, a full site built with it.

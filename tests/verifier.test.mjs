@@ -1,0 +1,144 @@
+// BeaconGrid's verifier: Trust Passport scoring, CORS and outage diagnostics, wildcard
+// write detection, secret scanning, attestation tamper detection and SHA-256 pins.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import test from "node:test";
+import { CHECKS, compactPassport, normalizeTarget, probeSite } from "../site/verifier.js";
+import { FIELDCRAFT, ROOT, fakeFetch, fieldcraftBridge } from "./helpers.mjs";
+
+const CALLER = "http://127.0.0.1:8082";
+const probe = (url, fetch = fakeFetch(), bridgeProbe = fieldcraftBridge) => probeSite(url, { fetch, bridgeProbe, callerOrigin: CALLER });
+
+test("check weights add up to exactly 100", () => {
+  assert.equal(CHECKS.reduce((sum, c) => sum + c.weight, 0), 100);
+});
+
+test("normalizeTarget accepts site, manifest, network file and network URLs, and refuses others", () => {
+  assert.deepEqual(normalizeTarget("https://a.example/x/agent-manifest.json").candidates, ["https://a.example/x/"]);
+  assert.deepEqual(normalizeTarget("https://a.example/x/net.network.json"), { ok: true, candidates: ["https://a.example/x/"], networkHint: "net" });
+  assert.deepEqual(normalizeTarget("https://a.example/x/agent_atlas").candidates, ["https://a.example/x/agent_atlas/", "https://a.example/x/"]);
+  assert.deepEqual(normalizeTarget("a.example").candidates, ["https://a.example/"]);
+  assert.equal(normalizeTarget("javascript:alert(1)").ok, false);
+  assert.equal(normalizeTarget("https://user:pw@a.example/").ok, false);
+  assert.equal(normalizeTarget("").ok, false);
+});
+
+test("Fieldcraft Optical scores 98/100 and is Attested: only loopback HTTP costs points", async () => {
+  const p = await probe(FIELDCRAFT);
+  assert.equal(p.score, 98);
+  assert.equal(p.tier, "attested");
+  const lost = p.checks.filter((c) => c.points < c.weight).map((c) => c.id);
+  assert.deepEqual(lost, ["transport"]);
+  assert.equal(p.networkUrl, "http://localhost:8083/fieldcraft");
+  assert.equal(p.attestation.ok, true);
+  assert.equal(p.attestation.subjects.length, 7);
+});
+
+test("public files are fetched without credentials", async () => {
+  const fetch = fakeFetch();
+  await probe(FIELDCRAFT, fetch);
+  assert.ok(fetch.requests.length > 5);
+  assert.ok(fetch.requests.every((r) => r.credentials === "omit"));
+});
+
+test("the manifest pin is the SHA-256 of the exact bytes served", async () => {
+  const p = await probe(FIELDCRAFT);
+  const bytes = await readFile(path.join(ROOT, "demo-shop", "agent-manifest.json"));
+  assert.equal(p.manifestSha256, createHash("sha256").update(bytes).digest("hex"));
+  const network = await readFile(path.join(ROOT, "demo-shop", "fieldcraft.network.json"));
+  assert.equal(p.networkSha256, createHash("sha256").update(network).digest("hex"));
+});
+
+test("without a browser the bridge is 'unchecked' and earns nothing: no green check is faked", async () => {
+  const p = await probeSite(FIELDCRAFT, { fetch: fakeFetch(), callerOrigin: CALLER });
+  const bridge = p.checks.find((c) => c.id === "bridge");
+  const callers = p.checks.find((c) => c.id === "caller_origins");
+  assert.deepEqual([bridge.status, bridge.points, callers.status, callers.points], ["unchecked", 0, "unchecked", 0]);
+  assert.equal(p.score, 78);
+  assert.equal(p.tier, "conformant", "without the bridge check it cannot reach Attested");
+});
+
+test("a write or irreversible action shared with an unrelated origin fails and blocks pinning", async () => {
+  const leaky = async () => ({ status: "connected", actions: [{ name: "estimate_turnaround", effect: "read" }, { name: "reserve_job_ticket", effect: "irreversible" }] });
+  const p = await probe(FIELDCRAFT, fakeFetch(), leaky);
+  const check = p.checks.find((c) => c.id === "caller_origins");
+  assert.equal(check.status, "fail");
+  assert.match(check.detail, /reserve_job_ticket \(irreversible\)/);
+  assert.match(p.blockers.join(" "), /Shares reserve_job_ticket with unrelated sites/);
+});
+
+test("a CORS-blocked manifest is diagnosed as CORS-blocked, scores 0 and passes nothing", async () => {
+  const fetch = fakeFetch({}, { corsBlocked: new Set(["https://nocors.example"]) });
+  const p = await probe("https://nocors.example/", fetch);
+  assert.equal(p.tier, "cors-blocked");
+  assert.equal(p.score, 0);
+  assert.match(p.reason, /without Access-Control-Allow-Origin/);
+  assert.ok(p.checks.every((c) => c.points === 0 && c.status !== "pass"));
+});
+
+test("an unreachable host says so exactly and is never scored", async () => {
+  const p = await probe("https://down.example/", fakeFetch({}, { down: new Set(["https://down.example"]) }));
+  assert.equal(p.tier, "unreachable");
+  assert.equal(p.score, 0);
+  assert.match(p.reason, /Could not connect/);
+});
+
+test("a 404 manifest and an invalid-JSON manifest are both refused with the reason", async () => {
+  const missing = await probe("http://localhost:8083/nothing-here/");
+  assert.match(missing.reason, /HTTP 404/);
+  const bad = await probe(FIELDCRAFT, fakeFetch(undefined, { override: { "http://localhost:8083/agent-manifest.json": "<html>not json" } }));
+  assert.equal(bad.score, 0);
+  assert.match(bad.reason, /not valid JSON/);
+});
+
+test("a tampered manifest is caught by the publisher attestation: tier Tampered, score capped at 20", async () => {
+  const original = await readFile(path.join(ROOT, "demo-shop", "agent-manifest.json"), "utf8");
+  const tampered = original.replace('"allowed_peers": []', '"allowed_peers": ["https://evil.example"]');
+  assert.notEqual(tampered, original);
+  const p = await probe(FIELDCRAFT, fakeFetch(undefined, { override: { "http://localhost:8083/agent-manifest.json": tampered } }));
+  assert.equal(p.tier, "tampered");
+  assert.ok(p.score <= 20);
+  assert.equal(p.attestation.subjects.find((s) => s.path === "agent-manifest.json").status, "mismatch");
+  assert.match(p.blockers.join(" "), /attestation fails/);
+});
+
+test("an attested origin that does not match where the files were found is flagged", async () => {
+  const fetch = fakeFetch({ "https://mirror.example": path.join(ROOT, "demo-shop") });
+  const p = await probeSite("https://mirror.example/", { fetch, bridgeProbe: fieldcraftBridge, callerOrigin: CALLER });
+  const check = p.checks.find((c) => c.id === "attestation");
+  assert.equal(check.status, "partial");
+  assert.match(check.detail, /not https:\/\/mirror.example/);
+  assert.notEqual(p.tier, "attested");
+});
+
+test("a credential in a public file fails the secrets check and blocks pinning", async () => {
+  const original = await readFile(path.join(ROOT, "demo-shop", "agent-manifest.json"), "utf8");
+  const leaked = original.replace('"mock": false', '"mock": false, "api_key": "sk-or-v1-0123456789abcdef0123456789abcdef"');
+  const p = await probe(FIELDCRAFT, fakeFetch(undefined, { override: { "http://localhost:8083/agent-manifest.json": leaked } }));
+  assert.equal(p.checks.find((c) => c.id === "secrets").status, "fail");
+  assert.match(p.blockers.join(" "), /credential/);
+});
+
+test("an open peer policy and a missing attestation lose exactly their points", async () => {
+  const original = JSON.parse(await readFile(path.join(ROOT, "demo-shop", "agent-manifest.json"), "utf8"));
+  original.peer_policy.mode = "open";
+  const p = await probe(FIELDCRAFT, fakeFetch(undefined, { override: { "http://localhost:8083/agent-manifest.json": JSON.stringify(original), "http://localhost:8083/attestation.json": null } }));
+  assert.equal(p.checks.find((c) => c.id === "peer_policy").status, "warn");
+  assert.equal(p.checks.find((c) => c.id === "attestation").status, "warn");
+  assert.equal(p.score, 98 - 10 - 10);
+  assert.equal(p.tier, "conformant");
+});
+
+test("BeaconGrid probes itself as Attested too", async () => {
+  const p = await probeSite("http://127.0.0.1:8082/", { fetch: fakeFetch(), bridgeProbe: async () => ({ status: "connected", actions: [{ name: "search_agent_directory", effect: "read" }, { name: "get_registry_state", effect: "read" }] }), callerOrigin: "http://localhost:9999" });
+  assert.equal(p.tier, "attested");
+  assert.equal(p.agentCount, 2);
+});
+
+test("compactPassport keeps the tool result small", async () => {
+  const compact = compactPassport(await probe(FIELDCRAFT));
+  assert.ok(JSON.stringify(compact).length < 8000);
+  assert.deepEqual(compact.sharedActions.map((a) => a.name), ["list_calibration_services", "estimate_turnaround"]);
+});

@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "beacongrid",
+      "front_man": "beacongrid_desk",
+      "aliases": [
+        "beacongrid",
+        "beacongrid_desk"
+      ],
+      "url": "beacongrid"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

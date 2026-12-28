@@ -1,0 +1,380 @@
+// BeaconGrid's registry: the directory, live probes, and the visitor's Trusted Peers Ledger.
+// No DOM. The page (app.js), the site actions and the action bridge all use this class, and
+// the Node tests drive it with a fake fetch.
+import { canonicalJson, generateSigningKeys, keyFingerprint, publicJwk, sha256Hex, signPayload, verifyPayload } from "./lib/agentify-dom.js";
+import { DIRECTORY, DIRECTORY_META } from "./directory-data.js";
+import { compactPassport, probeSite } from "./verifier.js";
+
+export const CATEGORIES = ["Trust & Safety", "Discovery & Directory", "Developer Tools", "Money & Commerce", "Learning & Research", "Civic & Legal", "Health & Care", "Travel & Local", "Work & Productivity", "Media & Culture", "Other"];
+export const SNAPSHOT_TIERS = ["reachable", "cors-missing", "unreachable", "invalid", "local-peer"];
+export const RECEIPT_TYPE = "beacongrid/trust-pin/v1";
+const MIN_PIN_SCORE = 40;
+
+/** Where the Fieldcraft Optical demo peer lives, from the page's own address. */
+export function localPeerBase(href = globalThis.location?.href) {
+  if (!href) return "http://localhost:8083/";
+  const url = new URL(href);
+  if (url.port === "8082") return `${url.protocol}//localhost:8083/`;
+  return new URL("./demo-shop/", url).href;
+}
+
+/** The Fieldcraft Optical entry, which ships in this repository next to BeaconGrid. */
+export function localPeers(href) {
+  const base = localPeerBase(href);
+  return [{
+    id: "fieldcraft-optical",
+    name: "Fieldcraft Optical",
+    url: base,
+    team: "BeaconGrid",
+    description: "Lens calibration, sensor cleaning, rangefinder and shutter service with live quotes, a turnaround estimator and signed job tickets. Built with agentify-dom; its bridge shares two public reads with every site.",
+    category: "Money & Commerce",
+    base,
+    local: true,
+    snapshot: { status: "local-peer", network: "fieldcraft", frontMan: "fieldcraft_bench", brand: "Fieldcraft Optical Bench", agentTools: ["list_calibration_services", "estimate_turnaround", "get_ticket_state", "add_ticket_item", "remove_ticket_item", "reserve_job_ticket"], bridge: true, bridgeShares: true, peerPolicy: "closed", allowedPeers: 0, manifestSha256: null, cors: "*" },
+  }];
+}
+
+/** Snapshot status as one of SNAPSHOT_TIERS. */
+export function snapshotTier(entry) {
+  const status = entry.snapshot?.status || "not-probed";
+  if (status === "reachable" || status === "cors-missing" || status === "local-peer") return status;
+  if (status === "invalid-json") return "invalid";
+  return "unreachable";
+}
+
+/** A directory entry as search results show it: small, with derived URLs. */
+export function entryView(entry) {
+  const snap = entry.snapshot || {};
+  return {
+    id: entry.id,
+    name: entry.name,
+    url: entry.url,
+    category: entry.category,
+    snapshotTier: snapshotTier(entry),
+    networkUrl: snap.network ? new URL(snap.network, entry.base).href : null,
+    manifestUrl: new URL("agent-manifest.json", entry.base).href,
+    declaredActions: (snap.agentTools || []).slice(0, 8),
+    callableByPeers: snap.bridgeShares === true,
+    description: entry.description,
+  };
+}
+
+/** Stores the ledger's receipts: localStorage in a browser, memory elsewhere. */
+export class ReceiptStore {
+  constructor(key = "beacongrid.ledger.v1", storage = globalThis.localStorage) {
+    this.key = key;
+    this.storage = storage || null;
+    this.memory = [];
+  }
+
+  load() {
+    if (!this.storage) return [...this.memory];
+    try { return JSON.parse(this.storage.getItem(this.key) || "[]"); } catch { return []; }
+  }
+
+  save(receipts) {
+    if (this.storage) this.storage.setItem(this.key, JSON.stringify(receipts));
+    else this.memory = [...receipts];
+  }
+}
+
+/**
+ * The ledger's signing key: an ECDSA P-256 pair that cannot be exported. In a browser it is
+ * kept in IndexedDB on this origin, so receipts from earlier visits still verify.
+ */
+export class LedgerKey {
+  constructor(indexedDb = globalThis.indexedDB) {
+    this.db = indexedDb || null;
+  }
+
+  async pair() {
+    if (this.cached) return this.cached;
+    this.cached = (this.db && (await this.readStored())) || null;
+    if (!this.cached) {
+      this.cached = await generateSigningKeys(false);
+      if (this.db) await this.store(this.cached).catch(() => {});
+    }
+    return this.cached;
+  }
+
+  open() {
+    return new Promise((resolve, reject) => {
+      const request = this.db.open("beacongrid", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("keys");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async readStored() {
+    try {
+      const db = await this.open();
+      return await new Promise((resolve) => {
+        const get = db.transaction("keys").objectStore("keys").get("ledger");
+        get.onsuccess = () => resolve(get.result || null);
+        get.onerror = () => resolve(null);
+      });
+    } catch { return null; }
+  }
+
+  async store(pair) {
+    const db = await this.open();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction("keys", "readwrite");
+      tx.objectStore("keys").put(pair, "ledger");
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+}
+
+/**
+ * The append-only Trusted Peers Ledger. Each receipt is signed and names the SHA-256 of the
+ * receipt before it, so removing or editing one breaks the chain.
+ */
+export class TrustLedger {
+  constructor({ store = new ReceiptStore(), key = new LedgerKey() } = {}) {
+    this.store = store;
+    this.key = key;
+    this.receipts = store.load();
+  }
+
+  get version() { return this.receipts.length; }
+
+  async fingerprint() {
+    return keyFingerprint(await publicJwk((await this.key.pair()).publicKey));
+  }
+
+  /** The newest receipt for a base: a pin, or a revocation. */
+  latestFor(base) {
+    for (let i = this.receipts.length - 1; i >= 0; i--) if (this.receipts[i].payload.base === base) return this.receipts[i];
+    return null;
+  }
+
+  activePins() {
+    const latest = new Map();
+    for (const receipt of this.receipts) latest.set(receipt.payload.base, receipt);
+    return [...latest.values()].filter((r) => r.payload.kind === "pin");
+  }
+
+  async append(fields) {
+    const pair = await this.key.pair();
+    const jwk = await publicJwk(pair.publicKey);
+    const prev = this.receipts[this.receipts.length - 1];
+    const payload = { type: RECEIPT_TYPE, seq: this.receipts.length + 1, prevReceiptSha256: prev ? prev.receiptSha256 : null, ledgerKeyFingerprint: await keyFingerprint(jwk), ledgerPublicKeyJwk: jwk, ...fields };
+    const receipt = { payload, receiptSha256: await sha256Hex(canonicalJson(payload)), signature: await signPayload(payload, pair.privateKey) };
+    this.receipts.push(receipt);
+    this.store.save(this.receipts);
+    return receipt;
+  }
+
+  /** Check every signature, digest and chain link. */
+  async verify() {
+    const results = [];
+    let prev = null;
+    for (const receipt of this.receipts) {
+      const digestOk = (await sha256Hex(canonicalJson(receipt.payload))) === receipt.receiptSha256;
+      const signatureOk = await verifyPayload(receipt.payload, receipt.signature, receipt.payload.ledgerPublicKeyJwk);
+      const chainOk = receipt.payload.prevReceiptSha256 === prev;
+      results.push({ seq: receipt.payload.seq, base: receipt.payload.base, ok: digestOk && signatureOk && chainOk, digestOk, signatureOk, chainOk });
+      prev = receipt.receiptSha256;
+    }
+    return { ok: results.every((r) => r.ok), receipts: results };
+  }
+}
+
+/**
+ * The registry behind every BeaconGrid action.
+ */
+export class TrustRegistry {
+  /**
+   * :param options: {fetch, bridgeProbe, callerOrigin, ledger (null in the bridge), entries, now}
+   */
+  constructor({ fetch, bridgeProbe, callerOrigin, ledger = new TrustLedger(), entries, now = () => new Date(), href } = {}) {
+    this.probeOptions = { fetch, bridgeProbe, callerOrigin, now };
+    this.ledger = ledger;
+    this.entries = entries || [...localPeers(href), ...DIRECTORY];
+    this.now = now;
+    this.diagnostics = [];
+    this.passports = new Map();
+    this.listeners = new Set();
+  }
+
+  /** Change how probes fetch (tests use this). */
+  configure(options) {
+    Object.assign(this.probeOptions, options);
+  }
+
+  onChange(listener) { this.listeners.add(listener); }
+
+  emit(kind, detail) { for (const listener of this.listeners) listener(kind, detail); }
+
+  get version() { return this.ledger ? this.ledger.version : 0; }
+
+  /** Find a directory entry by id, base, site URL or manifest URL. */
+  findEntry(text) {
+    const value = String(text || "").trim();
+    return this.entries.find((e) => e.id === value || e.base === value || e.url === value || entryView(e).manifestUrl === value || entryView(e).networkUrl === value) || null;
+  }
+
+  /**
+   * Filter the directory.
+   *
+   * :param args: {query, capability, category, tier, callableByPeers, limit}
+   * :return: {ok, total, shown, results}
+   */
+  search({ query, capability, category, tier, callableByPeers, limit = 10 } = {}) {
+    const words = String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
+    const cap = String(capability || "").toLowerCase().replace(/^website_/, "");
+    const matches = this.entries.filter((entry) => {
+      const snap = entry.snapshot || {};
+      if (category && entry.category !== category) return false;
+      if (tier && snapshotTier(entry) !== tier) return false;
+      if (callableByPeers === true && snap.bridgeShares !== true) return false;
+      if (callableByPeers === false && snap.bridgeShares === true) return false;
+      if (cap && !(snap.agentTools || []).some((t) => t.toLowerCase().includes(cap)) && !entry.description.toLowerCase().includes(cap.replace(/_/g, " "))) return false;
+      const haystack = `${entry.name} ${entry.description} ${entry.category} ${entry.url} ${(snap.agentTools || []).join(" ")}`.toLowerCase();
+      return words.every((w) => haystack.includes(w));
+    });
+    // Sites that can be called and were reachable come first, then by name.
+    const rank = (e) => (e.local ? 0 : snapshotTier(e) === "reachable" ? (e.snapshot.bridgeShares ? 1 : 2) : 3);
+    matches.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+    const shown = matches.slice(0, Math.max(1, Math.min(25, limit)));
+    return { ok: true, total: matches.length, shown: shown.length, snapshotAt: DIRECTORY_META.snapshotAt, results: shown.map(entryView) };
+  }
+
+  /** Counts by snapshot tier and category. */
+  summary() {
+    const tiers = {};
+    const categories = {};
+    let callable = 0;
+    for (const e of this.entries) {
+      tiers[snapshotTier(e)] = (tiers[snapshotTier(e)] || 0) + 1;
+      categories[e.category] = (categories[e.category] || 0) + 1;
+      if (e.snapshot?.bridgeShares) callable++;
+    }
+    return { indexed: this.entries.length, callableByPeers: callable, tiers, categories, source: DIRECTORY_META.source, snapshotAt: DIRECTORY_META.snapshotAt };
+  }
+
+  /** The registry's state: directory summary, trust pins, recent probe diagnostics. */
+  getState() {
+    const fieldcraft = this.entries.find((e) => e.id === "fieldcraft-optical");
+    return {
+      ok: true,
+      version: this.version,
+      today: this.now().toISOString().slice(0, 10),
+      directory: this.summary(),
+      trustedPeers: this.ledger
+        ? this.ledger.activePins().map((r) => ({ base: r.payload.base, networkName: r.payload.networkName, manifestSha256: r.payload.manifestSha256, trustScore: r.payload.trustScore, tier: r.payload.tier, pinnedAt: r.payload.at, receiptSha256: r.receiptSha256 }))
+        : "Not shared: the Trusted Peers Ledger belongs to each visitor and stays on BeaconGrid's own page.",
+      recentProbes: this.diagnostics.slice(-5).reverse(),
+      partner: fieldcraft ? { name: fieldcraft.name, page: fieldcraft.url, networkUrl: new URL("fieldcraft", fieldcraft.base).href } : null,
+      pageLinks: { directory: "#directory", verifier: "#verifier", ledger: "#ledger", playground: "#playground", source: DIRECTORY_META.source },
+    };
+  }
+
+  /**
+   * Probe a site live, or report its snapshot.
+   *
+   * :param args: {url, source: "live" | "snapshot"}
+   * :return: The compact passport, or the snapshot facts.
+   */
+  async probe({ url, source = "live" } = {}) {
+    if (source === "snapshot") {
+      const entry = this.findEntry(url) || this.findEntry(normalizeBase(url));
+      if (!entry) return { ok: false, field: "url", reason: `${url} is not in the directory. Probe it live instead.` };
+      return { ok: true, source: "snapshot", snapshotAt: entry.local ? null : DIRECTORY_META.snapshotAt, entry: entryView(entry), snapshot: entry.snapshot, note: "Snapshot facts were read once from Node, not from a browser. Probe live for a scored Trust Passport." };
+    }
+    const passport = await probeSite(url, this.probeOptions);
+    if (passport.base) this.passports.set(passport.base, passport);
+    this.diagnostics.push({ base: passport.base || String(url), score: passport.score, tier: passport.tier, manifestSha256: passport.manifestSha256 || null, at: passport.probedAt, blockers: passport.blockers.slice(0, 3) });
+    if (this.diagnostics.length > 20) this.diagnostics.shift();
+    this.emit("probe", passport);
+    return { ...compactPassport(passport), source: "live" };
+  }
+
+  /** The full passport of the last live probe of a base, for the page. */
+  passportFor(base) { return this.passports.get(base) || null; }
+
+  /**
+   * The read-only check before a pin: probe live, then report what the pin would bind.
+   *
+   * :param args: {url}
+   * :return: {ok, version, base, manifestSha256, trustScore, ...} or {ok: false, reason}.
+   */
+  async preview({ url } = {}) {
+    if (!this.ledger) return { ok: false, reason: "Pins live in each visitor's own ledger on BeaconGrid's page." };
+    const passport = await probeSite(url, this.probeOptions);
+    if (passport.base) this.passports.set(passport.base, passport);
+    return this.previewFrom(passport);
+  }
+
+  previewFrom(passport) {
+    const version = this.version;
+    if (!passport.ok) return { ok: false, field: "url", version, reason: `Cannot pin: ${passport.reason}`, trustScore: 0, tier: passport.tier };
+    const blockers = [...passport.blockers];
+    if (passport.score < MIN_PIN_SCORE) blockers.push(`Trust score ${passport.score} is under ${MIN_PIN_SCORE}.`);
+    const current = this.ledger.latestFor(passport.base);
+    const pinned = current?.payload.kind === "pin" ? current.payload : null;
+    if (pinned && pinned.manifestSha256 === passport.manifestSha256) blockers.push(`Already pinned at this manifest digest (receipt ${current.payload.seq}).`);
+    const summary = {
+      version,
+      base: passport.base,
+      networkName: passport.networkName || null,
+      manifestSha256: passport.manifestSha256,
+      networkSha256: passport.networkSha256 || null,
+      publisherKeyFingerprint: passport.attestation?.ok ? passport.attestation.keyFingerprint : null,
+      trustScore: passport.score,
+      tier: passport.tier,
+      tierLabel: passport.tierLabel,
+      rotation: pinned && pinned.manifestSha256 !== passport.manifestSha256 ? { previousManifestSha256: pinned.manifestSha256, previousSeq: current.payload.seq } : null,
+    };
+    if (blockers.length) return { ok: false, field: "url", reason: `Cannot pin: ${blockers.join(" ")}`, blockers, ...summary };
+    return { ok: true, ...summary, wouldSign: "An ECDSA P-256 receipt in this browser's Trusted Peers Ledger, binding the site to this manifest digest." };
+  }
+
+  /**
+   * Pin a site: re-run the check live, refuse a stale version or a changed manifest, then
+   * sign and store the receipt.
+   *
+   * :param args: {url, expectedVersion, expectedManifestSha256}
+   * :return: The receipt summary, or {ok: false, field, reason}.
+   */
+  async commit({ url, expectedVersion, expectedManifestSha256 } = {}) {
+    const check = await this.preview({ url });
+    if (expectedVersion !== this.version) return { ok: false, field: "expectedVersion", reason: `The ledger changed since the preview: version ${this.version}, not ${expectedVersion}. Run the preview again.`, version: this.version };
+    if (check.manifestSha256 && check.manifestSha256 !== expectedManifestSha256) return { ok: false, field: "expectedManifestSha256", reason: `The manifest changed since the preview: it is now sha256 ${check.manifestSha256}. Run the preview again and show the visitor the new digest.`, manifestSha256: check.manifestSha256, version: this.version };
+    if (!check.ok) return check;
+    const receipt = await this.ledger.append({
+      kind: "pin",
+      base: check.base,
+      origin: new URL(check.base).origin,
+      networkName: check.networkName,
+      manifestSha256: check.manifestSha256,
+      networkSha256: check.networkSha256,
+      publisherKeyFingerprint: check.publisherKeyFingerprint,
+      trustScore: check.trustScore,
+      tier: check.tier,
+      at: this.now().toISOString(),
+    });
+    this.emit("pin", receipt);
+    return { ok: true, pinned: check.base, seq: receipt.payload.seq, manifestSha256: check.manifestSha256, trustScore: check.trustScore, tier: check.tier, receiptSha256: receipt.receiptSha256, ledgerKeyFingerprint: receipt.payload.ledgerKeyFingerprint, version: this.version };
+  }
+
+  /** Revoke a pin on the page: a new signed receipt, so the ledger stays append-only. */
+  async revoke({ base, reason = "Revoked by the visitor." }) {
+    const current = this.ledger.latestFor(base);
+    if (!current || current.payload.kind !== "pin") return { ok: false, reason: `${base} has no active pin.` };
+    const receipt = await this.ledger.append({ kind: "revoke", base, origin: new URL(base).origin, networkName: current.payload.networkName, manifestSha256: current.payload.manifestSha256, revokesSeq: current.payload.seq, reason: String(reason).slice(0, 200), at: this.now().toISOString() });
+    this.emit("revoke", receipt);
+    return { ok: true, revoked: base, seq: receipt.payload.seq, version: this.version };
+  }
+}
+
+/** The folder a URL's manifest would be in, for snapshot look-ups. */
+function normalizeBase(url) {
+  try {
+    const u = new URL(/^[a-z]+:/i.test(String(url)) ? url : `https://${url}`);
+    return new URL("./", u).href;
+  } catch { return String(url); }
+}

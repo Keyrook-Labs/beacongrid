@@ -1,0 +1,87 @@
+{
+  "brand": "BeaconGrid Discovery Agent",
+  "networks": [
+    {
+      "name": "beacongrid",
+      "front_man": "beacongrid_desk",
+      "hocon": "./beacongrid.network.json",
+      "description": "Find Open Agentic Websites by what they do, check whether they can be trusted with a live Trust Passport, pin trusted sites in your browser's ledger, and ask the Fieldcraft Optical peer for a quote.",
+      "tags": [
+        "agentified-website",
+        "directory",
+        "trust",
+        "agentify-dom",
+        "callable-by-peers"
+      ],
+      "sample_queries": [
+        "Find agentic websites whose actions other sites can call that help with hackathon deadlines.",
+        "Probe the Fieldcraft Optical site and explain its trust score.",
+        "Pin Fieldcraft Optical in my trusted peers ledger.",
+        "Ask Fieldcraft Optical what one lens autofocus calibration costs and when it would be ready.",
+        "Which Trust & Safety sites were reachable at the last directory snapshot?",
+        "Can you guarantee that a site's agent will never lie to me?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [
+    "http://localhost:8083"
+  ],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Calls only the partner sites in allowed_peers, after the visitor agrees, plus page-local actions. Live probes are page code and are not agent calls."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "beacongrid",
+    "front_man": "beacongrid_desk",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#1d4ed8"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "beacongrid",
+        "front_man": "beacongrid_desk",
+        "aliases": [
+          "beacongrid",
+          "beacongrid_desk"
+        ],
+        "url": "beacongrid"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "search_agent_directory",
+      "get_registry_state",
+      "probe_agent_site",
+      "preview_trust_pin",
+      "commit_trust_pin"
+    ]
+  }
+}
