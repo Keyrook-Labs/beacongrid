@@ -21,9 +21,14 @@ import { signSite } from "./sign-attestations.mjs";
 const DOCS = path.join(ROOT, "docs");
 const LOCAL_PARTNER = "http://localhost:8083/fieldcraft";
 const pagesUrl = process.env.PAGES_URL ? new URL(process.env.PAGES_URL.replace(/\/?$/, "/")) : null;
+const partnerBaseUrl = process.env.PARTNER_URL ? new URL(process.env.PARTNER_URL.replace(/\/?$/, "/")) : null;
 
 if (pagesUrl && pagesUrl.protocol !== "https:") {
   console.error("PAGES_URL must be an https URL.");
+  process.exit(1);
+}
+if (partnerBaseUrl && partnerBaseUrl.protocol !== "https:") {
+  console.error("PARTNER_URL must be an https URL.");
   process.exit(1);
 }
 
@@ -38,21 +43,49 @@ await cp(path.join(ROOT, "demo-shop"), path.join(DOCS, "demo-shop"), { recursive
 await mkdir(path.join(DOCS, "packages", "agentify-dom"), { recursive: true });
 for (const file of ["agentify-dom.js", "README.md"]) await cp(path.join(ROOT, "packages", "agentify-dom", file), path.join(DOCS, "packages", "agentify-dom", file));
 await writeFile(path.join(DOCS, ".nojekyll"), "");
+await writeFile(path.join(DOCS, "demo-shop", "_headers"), [
+  "/*",
+  "  Access-Control-Allow-Origin: *",
+  "  Access-Control-Allow-Methods: GET, HEAD, OPTIONS",
+  "  Access-Control-Allow-Headers: Content-Type",
+  "",
+  "/runtime/sandbox-worker.js",
+  "  Content-Security-Policy: default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'",
+  "",
+  "/bridge/action-bridge.html",
+  "  Content-Security-Policy: frame-ancestors *",
+  "",
+].join("\n"));
+
+const partnerTarget = partnerBaseUrl
+  ? new URL("fieldcraft", partnerBaseUrl)
+  : (pagesUrl ? new URL("demo-shop/fieldcraft", pagesUrl) : null);
 
 const docsSites = [
   { ...SITES[0], dir: DOCS, origins: pagesUrl ? [pagesUrl.origin] : SITES[0].origins },
-  { ...SITES[1], dir: path.join(DOCS, "demo-shop"), origins: pagesUrl ? [pagesUrl.origin] : SITES[1].origins },
+  {
+    ...SITES[1],
+    dir: path.join(DOCS, "demo-shop"),
+    origins: partnerBaseUrl
+      ? [...new Set([partnerBaseUrl.origin, ...(pagesUrl ? [pagesUrl.origin] : [])])]
+      : (pagesUrl ? [pagesUrl.origin] : SITES[1].origins),
+  },
 ];
 
-if (pagesUrl) {
-  const partner = new URL("demo-shop/fieldcraft", pagesUrl).href;
+if (partnerTarget) {
+  const partner = partnerTarget.href;
   const hoconPath = path.join(DOCS, SITES[0].hocon);
   let hocon = (await readFile(hoconPath, "utf8")).replaceAll(LOCAL_PARTNER, partner);
   const manifestPath = path.join(DOCS, "agent-manifest.json");
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
-  manifest.allowed_peers = [pagesUrl.origin];
+  manifest.allowed_peers = [partnerTarget.origin];
   await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
   await writeFile(hoconPath, hocon);
+  if (partnerBaseUrl) {
+    const htmlPath = path.join(DOCS, "index.html");
+    const html = await readFile(htmlPath, "utf8");
+    await writeFile(htmlPath, html.replace("</head>", `    <meta name="beacongrid-partner-url" content="${partnerBaseUrl.href}">\n  </head>`));
+  }
   // The partner tool's name comes from the URL's path; ask the builder, then use it in the
   // "How to work" line so the instructions say when to call it.
   const first = runBuilder(docsSites[0]);

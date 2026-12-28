@@ -12,6 +12,12 @@ const MIN_PIN_SCORE = 40;
 
 /** Where the Fieldcraft Optical demo peer lives, from the page's own address. */
 export function localPeerBase(href = globalThis.location?.href) {
+  const override = typeof document !== "undefined"
+    ? document.querySelector?.('meta[name="beacongrid-partner-url"]')?.getAttribute("content")
+    : null;
+  if (override && href && !/^http:\/\/(127\.0\.0\.1|localhost):8082\b/.test(href)) {
+    return override.endsWith("/") ? override : `${override}/`;
+  }
   if (!href) return "http://localhost:8083/";
   const url = new URL(href);
   if (url.port === "8082") return `${url.protocol}//localhost:8083/`;

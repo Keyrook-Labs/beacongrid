@@ -29,7 +29,7 @@
     "byok_router": "https://api.otari.ai/api/v1"
   },
   "allowed_peers": [
-    "https://keyrook-labs.github.io"
+    "https://fieldcraft-optical.pages.dev"
   ],
   "peer_policy": {
     "mode": "closed",

@@ -1,6 +1,6 @@
 # BeaconGrid
 
-> **Built by [Keyrook Labs](https://github.com/Keyrook-Labs)** · **Live Demo:** [BeaconGrid Directory](https://keyrook-labs.github.io/beacongrid/) · [Fieldcraft Optical Peer](https://keyrook-labs.github.io/beacongrid/demo-shop/) · [`agentify-dom.js`](https://keyrook-labs.github.io/beacongrid/packages/agentify-dom/agentify-dom.js)
+> **Built by [Keyrook Labs](https://github.com/Keyrook-Labs)** · **Live Two-Origin HTTPS Demo:** [BeaconGrid Directory (`github.io`)](https://keyrook-labs.github.io/beacongrid/) ↔ [Fieldcraft Optical Peer (`pages.dev`)](https://fieldcraft-optical.pages.dev/) · [`agentify-dom.js`](https://keyrook-labs.github.io/beacongrid/packages/agentify-dom/agentify-dom.js)
 
 **A trust directory, live capability prober and drop-in `agentify-dom` bridge for the Open Agentic Web.**
 
