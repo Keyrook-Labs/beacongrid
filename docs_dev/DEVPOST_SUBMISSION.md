@@ -17,14 +17,14 @@ Find, verify and trust agentic websites, and turn any web page into one, with a 
 
 ## Website URL / Try it out
 
-- BeaconGrid: `<https://you.github.io/beacongrid/>`
-- Fieldcraft Optical (peer built with agentify-dom): `<https://you.github.io/beacongrid/demo-shop/>`
-- agentify-dom: `<https://you.github.io/beacongrid/packages/agentify-dom/agentify-dom.js>`
-- Source: `<repository URL>`
+- BeaconGrid: `https://keyrook-labs.github.io/beacongrid/`
+- Fieldcraft Optical (separate HTTPS origin peer built with `agentify-dom`): `https://fieldcraft-optical.pages.dev/`
+- `agentify-dom`: `https://keyrook-labs.github.io/beacongrid/packages/agentify-dom/agentify-dom.js`
+- Source: `https://github.com/Keyrook-Labs/beacongrid`
 
 ## Agent URL (network URL)
 
-`<https://you.github.io/beacongrid/beacongrid>` (manifest at `<…>/agent-manifest.json`)
+`https://keyrook-labs.github.io/beacongrid/beacongrid` (manifest at `https://keyrook-labs.github.io/beacongrid/agent-manifest.json`; Fieldcraft Optical peer at `https://fieldcraft-optical.pages.dev/fieldcraft`)
 
 ## Video
 
@@ -82,7 +82,7 @@ Both sites follow the agentify-website skill exactly: the runtime copied unchang
 networks built with the skill's builder (0 errors, 0 warnings on both), the template's
 grounding and partner rules, a two-agent BeaconGrid network where a clerk alone holds the
 irreversible pin, and BYOK through the runtime (Otari, OpenRouter, OpenAI, Anthropic). The
-registry, prober and ledger are DOM-free modules, so 76 `node:test` tests drive the same
+registry, prober and ledger are DOM-free modules, so 77 `node:test` tests drive the same
 code the page runs, against the real runtime registry and the real site files. Web Crypto
 does every hash and signature; no third-party script loads.
 
@@ -95,8 +95,9 @@ does not know, what it would share.
 
 ### Accomplishments that we're proud of
 
-A generated scaffold passes the official builder with zero warnings. Fieldcraft scores
-98/100 Attested, and a one-byte change to its manifest drops it to Tampered. The library
+A generated scaffold passes the official builder with zero warnings. Fieldcraft Optical
+scores 100/100 Attested live across two separate HTTPS origins (`github.io` probing
+`pages.dev`), and a one-byte change to its manifest drops it to Tampered. The library
 refuses to share a write with `*`.
 
 ### What we learned
