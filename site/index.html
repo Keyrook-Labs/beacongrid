@@ -55,6 +55,7 @@
             <h1 id="dir-title">Open Agentic Websites</h1>
             <span class="mono muted" id="dir-count"></span>
           </div>
+          <div class="health" id="dir-health" aria-label="Ecosystem health"></div>
           <div class="scroll" id="dir-scroll">
             <table class="ledger" id="dir-table">
               <thead><tr><th scope="col">Site</th><th scope="col">Category</th><th scope="col">Snapshot</th><th scope="col" class="num">Actions</th></tr></thead>
@@ -84,7 +85,7 @@
       <section id="panel-ledger" class="panel-page ledger-page" role="tabpanel" aria-labelledby="tab-ledger" hidden>
         <div class="ledger-head">
           <div>
-            <h2>Trusted Peers Ledger</h2>
+            <h2>Trusted peers ledger</h2>
             <p class="muted">Each pin is an ECDSA P-256 receipt signed by a key that lives only in this browser, binding a site to the SHA-256 of its manifest. Receipts chain by digest; a revocation is a new receipt.</p>
           </div>
           <dl class="kv compact" id="ledger-key"></dl>
@@ -99,32 +100,52 @@
         </div>
       </section>
 
-      <!-- agentify-dom playground. -->
+      <!-- agentify-dom playground: builder and live widget on the left, generated files on the right. -->
       <section id="panel-playground" class="panel-page playground" role="tabpanel" aria-labelledby="tab-playground" hidden>
-        <div class="pg-input">
-          <div class="pg-head">
-            <h2>agentify-dom playground</h2>
-            <p class="muted">Mark up any form with <code>data-oaw-*</code> attributes. agentify-dom reads the actions and writes the files <code>build_network.mjs</code> needs.</p>
+        <div class="pg-left">
+          <div class="pg-intro">
+            <div>
+              <h2>agentify-dom playground</h2>
+              <p class="muted">Mark up any form with <code>data-oaw-*</code> attributes. The widget runs on the real library; the files are what <code>build_network.mjs</code> needs.</p>
+            </div>
+            <span class="lib-pill mono" id="pg-lib" title="packages/agentify-dom/agentify-dom.js, as served to this page">agentify-dom</span>
           </div>
-          <div class="pg-meta">
-            <label class="field">Site name <input id="pg-site" maxlength="60" value="Corner Bakery"></label>
-            <label class="field">Offers <input id="pg-offers" maxlength="120" value="bread, cakes and cake pre-orders"></label>
+          <div class="pg-cols">
+            <div class="sheet pg-builder">
+              <div class="sheet-head"><h3>Action builder</h3><span class="mono muted small" id="pg-count"></span></div>
+              <div class="pg-meta">
+                <label class="field">Site name <input id="pg-site" maxlength="60" value="Corner Bakery"></label>
+                <label class="field">Offers <input id="pg-offers" maxlength="120" value="bread, cakes and cake pre-orders"></label>
+              </div>
+              <label class="field grow">Page HTML
+                <textarea id="pg-html" spellcheck="false" aria-describedby="pg-status"></textarea>
+              </label>
+              <p class="muted" id="pg-status" role="status"></p>
+            </div>
+            <div class="sheet pg-live">
+              <div class="sheet-head"><h3>Live widget</h3><span class="mono muted small" id="pg-version">version 0</span></div>
+              <p class="pg-live-note muted">Bound with <code>createDomAgent</code> + <code>bindForms</code>. Handlers echo the validated arguments; nothing leaves this page.</p>
+              <div id="pg-widget" class="pg-widget"></div>
+              <div class="pg-log-head"><span>Last call</span><button type="button" class="link" id="pg-log-clear">Clear</button></div>
+              <pre class="code pg-log" id="pg-log" tabindex="0" aria-live="polite">Submit a form above.</pre>
+            </div>
           </div>
-          <label class="field grow">Page HTML
-            <textarea id="pg-html" spellcheck="false" aria-describedby="pg-status"></textarea>
-          </label>
-          <p class="mono muted" id="pg-status" role="status"></p>
         </div>
-        <div class="pg-actions">
-          <h3>Detected actions</h3>
-          <table class="ledger" id="pg-actions"><thead><tr><th scope="col">Action</th><th scope="col">Effect</th><th scope="col">Parameters</th></tr></thead><tbody></tbody></table>
-          <h3>Quickstart</h3>
-          <pre class="code" id="pg-quickstart"></pre>
-        </div>
-        <div class="pg-output">
+        <div class="sheet pg-output">
           <div class="file-tabs" role="tablist" aria-label="Generated files" id="pg-file-tabs"></div>
+          <div class="file-bar">
+            <span class="mono muted" id="pg-file-meta"></span>
+            <span class="validate">
+              <button type="button" class="pill-button" id="pg-validate" aria-expanded="false" aria-controls="pg-checks"><span class="dot"></span><span id="pg-validate-text">Validate scaffold</span></button>
+              <button type="button" class="secondary small" id="pg-copy">Copy</button>
+            </span>
+          </div>
+          <ul class="pg-checks" id="pg-checks" hidden></ul>
           <pre class="code output" id="pg-file" tabindex="0"></pre>
-          <div class="buttons"><button type="button" id="pg-copy">Copy</button><button type="button" class="secondary" id="pg-download">Download</button><button type="button" class="secondary" id="pg-download-all">Download all (.json bundle)</button></div>
+          <div class="file-foot">
+            <span class="muted small" title="node build_network.mjs &lt;site&gt;.hocon --manifest agent-manifest.json">Official check: <code>build_network.mjs --check</code></span>
+            <span class="buttons"><button type="button" class="secondary small" id="pg-download">Download</button><button type="button" class="secondary small" id="pg-download-all">Download all</button></span>
+          </div>
         </div>
       </section>
 

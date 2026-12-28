@@ -72,22 +72,56 @@ test("no key, token or private JWK is published in either site, and .keys stays 
   }
 });
 
-test("design hygiene: no shadows, gradients, glass blur, neon purple or cyan, or side stripes", async () => {
+// Elevation is allowed only as soft neutral shadows: every layer is an offset, a blur of at
+// most 32px, no spread, and a dark slate or stone color at no more than 12% opacity. That
+// bans neon glow, colored halos and hard drop shadows, without banning a sheet's depth.
+const NEUTRAL_SHADOW_LAYER = /^(?:inset\s+)?-?\d+(?:\.\d+)?(?:px)?\s+-?\d+(?:\.\d+)?(?:px)?\s+(\d+(?:\.\d+)?)(?:px)?\s+rgba\(\s*(15,\s*23,\s*42|28,\s*25,\s*23)\s*,\s*(0?\.\d+)\s*\)$/;
+
+function shadowProblems(css) {
+  const problems = [];
+  for (const [, prop, raw] of css.matchAll(/(box-shadow|--shadow[\w-]*)\s*:\s*([^;}]+)/g)) {
+    const value = raw.trim();
+    if (value === "none" || /^var\(--shadow[\w-]*\)$/.test(value)) continue;
+    for (const layer of value.split(/,(?![^(]*\))/).map((l) => l.trim())) {
+      const m = layer.match(NEUTRAL_SHADOW_LAYER);
+      if (!m) problems.push(`${prop}: "${layer}" is not a neutral elevation layer`);
+      else if (Number(m[1]) > 32 || Number(m[3]) > 0.12) problems.push(`${prop}: "${layer}" is too strong (blur <= 32px, alpha <= 0.12)`);
+    }
+  }
+  return problems;
+}
+
+test("design hygiene: neutral elevation only; no glow, gradients, glass blur, neon purple or cyan, or side stripes", async () => {
   const banned = [
-    [/box-shadow\s*:(?!\s*none)/, "box-shadow"],
     [/text-shadow\s*:/, "text-shadow"],
+    [/drop-shadow\(/, "drop-shadow filter"],
     [/(linear|radial|conic)-gradient/, "gradient"],
     [/backdrop-filter|filter\s*:\s*blur/, "blur"],
     [/border-left\s*:\s*(?:[2-9]|\d{2})px/, "thick border-left stripe"],
-    [/border-left(-color)?\s*:[^;]*(#(?!d5dbe3|e7ebf0)[0-9a-f]{3,6}|var\(--(emerald|cobalt|amber|crimson))/i, "colored border-left stripe"],
+    [/border-left(-color)?\s*:[^;]*(#(?!d5dbe3|e7ebf0|e3e7ed|e7e2d8)[0-9a-f]{3,6}|var\(--(emerald|cobalt|amber|crimson))/i, "colored border-left stripe"],
+    [/border-left-width\s*:\s*(?:[2-9]|\d{2})px/, "thick border-left stripe"],
     [/#(7c3aed|8b5cf6|a855f7|6d28d9|9333ea|22d3ee|06b6d4|00ffff|0ff\b|c084fc|d946ef)/i, "neon purple/cyan"],
   ];
-  for (const file of ["site/styles.css", "demo-shop/styles.css"]) {
+  const palettes = {
+    "site/styles.css": ["#f6f7f9", "#ffffff", "#d5dbe3", "#111827", "#047857", "#1d4ed8", "#b45309", "#b91c1c"],
+    "demo-shop/styles.css": ["#f6f3ee", "#ffffff", "#111827", "#047857", "#1d4ed8", "#b45309", "#b91c1c"],
+  };
+  for (const [file, palette] of Object.entries(palettes)) {
     const css = await readFile(path.join(ROOT, file), "utf8");
     for (const [pattern, label] of banned) assert.doesNotMatch(css, pattern, `${file}: ${label}`);
-    for (const color of ["#f8f9fa", "#ffffff", "#d5dbe3", "#111827", "#047857", "#1d4ed8", "#b45309", "#b91c1c"]) assert.ok(css.toLowerCase().includes(color), `${file} uses the palette color ${color}`);
+    assert.deepEqual(shadowProblems(css), [], `${file}: shadows`);
+    for (const color of palette) assert.ok(css.toLowerCase().includes(color), `${file} uses the palette color ${color}`);
     assert.match(css, /JetBrains Mono/);
   }
+});
+
+test("design hygiene: the shadow rule rejects glow and accepts soft elevation", () => {
+  assert.deepEqual(shadowProblems(".a { box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.05); }"), []);
+  assert.deepEqual(shadowProblems(":root { --shadow-x: 0 1px 2px rgba(28, 25, 23, 0.06); } .b { box-shadow: var(--shadow-x); }"), []);
+  assert.equal(shadowProblems(".c { box-shadow: 0 0 24px rgba(34, 211, 238, 0.6); }").length, 1, "cyan glow");
+  assert.equal(shadowProblems(".d { box-shadow: 0 0 0 4px rgba(15, 23, 42, 0.1); }").length, 1, "spread ring");
+  assert.equal(shadowProblems(".e { box-shadow: 0 20px 60px rgba(15, 23, 42, 0.3); }").length, 1, "heavy drop shadow");
+  assert.equal(shadowProblems(".f { box-shadow: 0 2px 4px #000; }").length, 1, "hex shadow");
 });
 
 test("each site's network name, hocon name and manifest agree, and the two sites are linked", async () => {

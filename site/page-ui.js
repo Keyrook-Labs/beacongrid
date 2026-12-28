@@ -34,20 +34,53 @@ export function badge(kind, text) {
   return h("span", { class: `badge ${kind}` }, text);
 }
 
-/** The score as a number over 100 and the tier. */
-function scoreBlock(passport, large = false) {
-  return h("div", { class: `score ${large ? "large" : ""}` },
-    h("span", { class: "score-num mono" }, String(passport.score), h("span", { class: "of" }, "/100")),
-    badge(`tier-${passport.tier}`, passport.tierLabel || passport.tier),
+const SVG_NS = "http://www.w3.org/2000/svg";
+function svg(tag, attrs = {}, ...children) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+  node.append(...children);
+  return node;
+}
+
+/** good, fair or bad: the gauge color. A tampered or unreadable site is bad at any score. */
+export function scoreTone(passport) {
+  if (!passport) return "none";
+  if (!passport.ok || ["tampered", "unreachable", "cors-blocked"].includes(passport.tier)) return "bad";
+  return passport.score >= 80 ? "good" : passport.score >= 50 ? "fair" : "bad";
+}
+
+/** A radial gauge ring with the score over 100 in the middle. */
+function gauge(passport, size = 76) {
+  const r = 30;
+  const circumference = 2 * Math.PI * r;
+  const score = passport ? Math.max(0, Math.min(100, Number(passport.score) || 0)) : 0;
+  const ring = svg("svg", { viewBox: "0 0 72 72", width: size, height: size, "aria-hidden": "true" },
+    svg("circle", { class: "gauge-track", cx: 36, cy: 36, r, fill: "none", "stroke-width": 6 }));
+  if (score > 0) ring.append(svg("circle", { class: "gauge-value", cx: 36, cy: 36, r, fill: "none", "stroke-width": 6, "stroke-linecap": "round", "stroke-dasharray": `${(circumference * score / 100).toFixed(2)} ${circumference.toFixed(2)}`, transform: "rotate(-90 36 36)" }));
+  return h("div", { class: `gauge tone-${scoreTone(passport)}`, style: `width:${size}px;height:${size}px`, role: "img", "aria-label": passport ? `Trust score ${passport.score} of 100` : "Not scored yet" },
+    ring,
+    h("span", { class: "gauge-num mono" }, passport ? String(passport.score) : "—", h("small", {}, "/100")),
   );
 }
 
-function checkRows(passport, withDetail = true) {
-  return passport.checks.map((c) => h("tr", { class: `check ${c.status}` },
-    h("td", { class: `mark ${c.status}`, title: c.status, "aria-label": c.status }, MARK[c.status] || "?"),
-    h("td", {}, h("span", { class: "check-label" }, c.label), withDetail ? h("span", { class: "check-detail" }, c.detail) : null),
-    h("td", { class: "num mono" }, `${c.points}/${c.weight}`),
-  ));
+/** The gauge, the tier and a caption. */
+function scoreBlock(passport, large = false) {
+  return h("div", { class: `score ${large ? "large" : ""}` },
+    gauge(passport, large ? 92 : 76),
+    h("div", { class: "score-meta" },
+      h("span", { class: "score-title" }, "Trust passport"),
+      badge(`tier-${passport.tier}`, passport.tierLabel || passport.tier),
+    ),
+  );
+}
+
+/** The passport's checks as a checklist: mark, label, optional detail, points. */
+function checkList(passport, withDetail = true) {
+  return h("ul", { class: `checklist ${withDetail ? "full" : ""}` }, passport.checks.map((c) => h("li", { class: `check ${c.status}` },
+    h("span", { class: `mark-dot ${c.status}`, title: c.status, "aria-label": c.status }, MARK[c.status] || "?"),
+    h("span", { class: "check-text" }, h("span", { class: "check-label" }, c.label), withDetail ? h("span", { class: "check-detail" }, c.detail) : null),
+    h("span", { class: "check-pts mono" }, `${c.points}/${c.weight}`),
+  )));
 }
 
 /** Example arguments for a shared read, from its schema: enum[0], minimum, false. */
@@ -111,11 +144,11 @@ export class BeaconUI {
     const summary = BeaconUI.registry.summary();
     const pins = BeaconUI.registry.ledger.activePins().length;
     const items = [
-      ["listed", summary.indexed],
-      ["reachable", summary.tiers.reachable || 0],
-      ["callable", summary.callableByPeers],
-      ["snapshot", DIRECTORY_META.snapshotAt.slice(0, 10)],
-      ["ledger", `v${BeaconUI.registry.version}`],
+      ["Listed", summary.indexed],
+      ["Reachable", summary.tiers.reachable || 0],
+      ["Callable", summary.callableByPeers],
+      ["Snapshot", DIRECTORY_META.snapshotAt.slice(0, 10)],
+      ["Ledger", `v${BeaconUI.registry.version}`],
     ];
     $("#registry-meta").replaceChildren(...items.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", { class: "mono" }, String(v)))));
     $("#ledger-count").textContent = String(pins);
@@ -173,8 +206,54 @@ export class BeaconUI {
     $("#dir-capability").addEventListener("input", typed);
     $("#dir-callable").addEventListener("change", (event) => { BeaconUI.filters.callable = event.target.checked; BeaconUI.renderList(); });
     $("#dir-source").replaceChildren("Source: ", h("a", { href: DIRECTORY_META.source }, "cognizant-ai-labs/agentic-web · agentic_websites.md"), ` · snapshot read from Node on ${DIRECTORY_META.snapshotAt.slice(0, 16).replace("T", " ")} UTC · Probe live re-checks from your browser.`);
+    BeaconUI.renderHealth(summary);
     BeaconUI.renderList();
     BeaconUI.select("fieldcraft-optical");
+  }
+
+  /**
+   * The ecosystem health strip: every listed site in one proportional bar. Segments do not
+   * overlap: peer-callable sites, other reachable sites, blocked (no CORS or HTTP error),
+   * invalid manifests. Each legend item filters the list.
+   */
+  static renderHealth(summary) {
+    const entries = BeaconUI.registry.entries;
+    const tierOf = (e) => snapshotTier(e);
+    const blockedTiers = ["cors-missing", "unreachable"];
+    const segments = [
+      { key: "callable", label: "Peer-callable", n: entries.filter((e) => e.snapshot?.bridgeShares).length, hint: "Reachable, and its action bridge shares reads with any origin", apply: () => BeaconUI.setHealthFilter({ callable: true }) },
+      { key: "reachable", label: "Reachable only", n: entries.filter((e) => !e.snapshot?.bridgeShares && ["reachable", "local-peer"].includes(tierOf(e))).length, hint: "Manifest readable cross-origin; bridge shares nothing", apply: () => BeaconUI.setHealthFilter({ tiers: ["reachable"] }) },
+      { key: "blocked", label: "Blocked", n: entries.filter((e) => !e.snapshot?.bridgeShares && blockedTiers.includes(tierOf(e))).length, hint: "No CORS header, or an HTTP error", apply: () => BeaconUI.setHealthFilter({ tiers: blockedTiers }) },
+      { key: "invalid", label: "Invalid JSON", n: entries.filter((e) => !e.snapshot?.bridgeShares && tierOf(e) === "invalid").length, hint: "agent-manifest.json is not valid JSON", apply: () => BeaconUI.setHealthFilter({ tiers: ["invalid"] }) },
+    ];
+    const total = entries.length || 1;
+    const reachable = summary.tiers.reachable || 0;
+    const bad = entries.filter((e) => [...blockedTiers, "invalid"].includes(tierOf(e))).length;
+    const pct = (n) => `${((n / total) * 100).toFixed(1)}%`;
+    const stat = (n, label, tone) => h("div", { class: `kpi ${tone}` }, h("span", { class: "kpi-n mono" }, String(n)), h("span", { class: "kpi-label" }, label));
+    $("#dir-health").replaceChildren(
+      h("div", { class: "kpis" },
+        stat(reachable, "CORS-reachable", "tone-reach"),
+        stat(summary.callableByPeers, "Peer-callable", "tone-good"),
+        stat(bad, "Blocked or invalid", "tone-bad"),
+      ),
+      h("div", { class: "seg-bar", role: "img", "aria-label": segments.map((s) => `${s.n} ${s.label}`).join(", ") },
+        segments.filter((s) => s.n).map((s) => h("span", { class: `seg seg-${s.key}`, style: `flex-grow:${s.n}`, title: `${s.n} ${s.label} (${pct(s.n)})` }))),
+      h("div", { class: "seg-legend" }, segments.map((s) => h("button", { type: "button", class: "legend-item", title: `${s.hint}. Show only these.`, on: { click: s.apply } },
+        h("span", { class: `swatch seg-${s.key}` }), h("span", {}, s.label), h("span", { class: "mono muted" }, String(s.n)))),
+        h("span", { class: "kpi-note muted" }, `${entries.length} sites probed from Node · ${DIRECTORY_META.snapshotAt.slice(0, 10)}`)),
+    );
+  }
+
+  /** Set the snapshot and callable filters from the health strip, and sync the checkboxes. */
+  static setHealthFilter({ tiers = [], callable = false }) {
+    const f = BeaconUI.filters;
+    const same = f.callable === callable && f.tiers.size === tiers.length && tiers.every((t) => f.tiers.has(t));
+    f.tiers = new Set(same ? [] : tiers);
+    f.callable = same ? false : callable;
+    for (const box of document.querySelectorAll("#dir-tiers input")) box.checked = f.tiers.has(box.value);
+    $("#dir-callable").checked = f.callable;
+    BeaconUI.renderList();
   }
 
   static setCategory(category) {
@@ -240,45 +319,77 @@ export class BeaconUI {
     const view = entryView(entry);
     const snap = entry.snapshot || {};
     const passport = BeaconUI.registry.passportFor(entry.base);
+    const tier = snapshotTier(entry);
     const facts = [
       ["Network URL", view.networkUrl || "—", "mono"],
       ["Manifest", view.manifestUrl, "mono"],
-      ["Snapshot", entry.local ? "Ships with BeaconGrid; probe it live." : `${TIER_LABEL[snapshotTier(entry)]}${snap.cors ? ` · CORS ${snap.cors}` : ""}${snap.peerPolicy ? ` · peers ${snap.peerPolicy}` : ""}`],
+      ["Snapshot", entry.local ? "Ships with BeaconGrid; probe it live." : `${TIER_LABEL[tier]}${snap.cors ? ` · CORS ${snap.cors}` : ""}${snap.peerPolicy ? ` · peers ${snap.peerPolicy}` : ""}`],
       ["Snapshot SHA-256", snap.manifestSha256 ? short(snap.manifestSha256, 16) : "—", "mono"],
     ];
     if (entry.team) facts.push(["Team", entry.team]);
     panel.replaceChildren(
       h("div", { class: "insp-head" },
-        h("h2", {}, entry.name),
-        h("a", { class: "mono site-link", href: entry.url, target: "_blank", rel: "noopener noreferrer" }, hostOf(entry.url)),
+        h("div", { class: "insp-title" },
+          h("h2", {}, entry.name),
+          h("a", { class: "mono site-link", href: entry.url, target: "_blank", rel: "noopener noreferrer" }, hostOf(entry.url)),
+        ),
+        badge(`snap-${tier}`, TIER_LABEL[tier]),
       ),
       h("p", { class: "insp-desc" }, entry.description),
+      h("div", { id: "insp-passport", class: "passport-card" }, BeaconUI.passportCard(entry, passport)),
+      view.declaredActions.length ? h("div", { class: "chips" }, h("span", { class: "chips-label" }, view.callableByPeers ? "Declared actions · bridge shares reads" : "Declared actions"), ...view.declaredActions.map((a) => h("code", { class: "chip" }, a))) : null,
       h("dl", { class: "kv compact" }, facts.map(([k, v, cls]) => [h("dt", {}, k), h("dd", { class: cls || "", title: k.includes("SHA") ? snap.manifestSha256 || "" : v }, v)])),
-      view.declaredActions.length ? h("div", { class: "chips" }, h("span", { class: "chips-label" }, view.callableByPeers ? "Declared actions · bridge shares" : "Declared actions"), ...view.declaredActions.map((a) => h("code", { class: "chip" }, a))) : null,
-      h("div", { class: "buttons" },
-        h("button", { type: "button", id: "insp-probe", on: { click: () => BeaconUI.probeSelected(entry.base) } }, passport ? "Probe again" : "Probe live"),
-        h("button", { type: "button", class: "secondary", on: { click: () => { BeaconUI.selectTab("verifier"); BeaconUI.runReport(entry.base); } } }, "Full report"),
-      ),
-      h("div", { id: "insp-passport", class: "insp-passport" }, passport ? BeaconUI.compactPassportView(passport) : h("p", { class: "muted small" }, "Not probed in this session. Probe live reads its files from your browser and scores a Trust Passport.")),
     );
   }
 
-  static compactPassportView(p) {
-    if (!p.ok) {
-      return h("div", { class: "passport compact" }, scoreBlock(p), h("p", { class: "diag" }, p.reason));
-    }
-    return h("div", { class: "passport compact" },
-      h("div", { class: "passport-top" }, scoreBlock(p), h("dl", { class: "pin-mini" }, h("dt", {}, "manifest sha256"), h("dd", { class: "mono", title: p.manifestSha256 }, short(p.manifestSha256, 20)))),
-      h("table", { class: "checks" }, h("tbody", {}, checkRows(p, false))),
-      p.blockers.length ? h("p", { class: "diag" }, p.blockers.join(" ")) : null,
+  /** The inspector's Trust Passport card: gauge, controls, pin status, checklist. */
+  static passportCard(entry, p) {
+    const bridge = p?.bridge?.status === "connected" ? p.bridge : null;
+    const read = bridge?.actions.find((a) => a.effect === "read") || null;
+    const pinned = BeaconUI.registry.ledger.latestFor(entry.base);
+    const pinLine = pinned ? (pinned.payload.kind === "pin" ? `Pinned as receipt #${pinned.payload.seq} at ${short(pinned.payload.manifestSha256, 10)}` : `Pin revoked (#${pinned.payload.seq})`) : "Not pinned in this browser";
+    const out = h("pre", { class: "code call-out", hidden: true, tabindex: "0" });
+    const pinBox = h("div", { class: "pin-status" });
+    const controls = h("div", { class: "passport-actions" },
+      h("button", { type: "button", id: "insp-probe", on: { click: () => BeaconUI.probeSelected(entry.base) } }, p ? "Probe again" : "Probe live"),
+      h("button", { type: "button", class: "secondary", id: "insp-call", disabled: !read, title: read ? `Calls the shared read ${read.name} on ${new URL(bridge.url).origin}, in a hidden frame` : "Probe first: needs an action bridge that shares a read with this origin",
+        on: { click: async (event) => {
+          const button = event.currentTarget;
+          const args = sampleArgs(read.inputSchema);
+          button.disabled = true;
+          out.hidden = false;
+          out.textContent = `${read.name}(${JSON.stringify(args)}) on ${new URL(bridge.url).origin}…`;
+          const result = await browserBridgeCall(bridge.url, read.name, args);
+          out.textContent = `${read.name}(${JSON.stringify(args)}) → ${result.ok ? "ok" : "refused"}\n${JSON.stringify(result.ok ? result.value : { error: result.reason }, null, 2).slice(0, 4000)}`;
+          button.disabled = false;
+        } } }, "Test-call bridge"),
+      h("button", { type: "button", class: "secondary", id: "insp-pin", disabled: !p?.ok, title: p?.ok ? "Sign a receipt binding this site to its manifest SHA-256. You confirm first." : "Probe first",
+        on: { click: () => BeaconUI.pinFlow(entry.base, pinBox) } }, "Pin manifest SHA-256"),
     );
+    if (!p) {
+      return [
+        h("div", { class: "passport-top" }, gauge(null), h("div", { class: "score-meta" }, h("span", { class: "score-title" }, "Trust passport"), h("span", { class: "muted small" }, "Not probed in this session. Probe live reads its files from your browser and scores 11 checks."))),
+        controls,
+      ];
+    }
+    pinBox.replaceChildren(h("span", { class: pinned?.payload.kind === "pin" ? "ok-text" : "muted" }, pinLine));
+    return [
+      h("div", { class: "passport-top" },
+        scoreBlock(p),
+        p.ok ? h("dl", { class: "pin-mini" }, h("dt", {}, "Manifest SHA-256"), h("dd", { class: "mono", title: p.manifestSha256 }, short(p.manifestSha256, 12)), h("dt", {}, "Probed"), h("dd", { class: "mono" }, `${p.probedAt.slice(11, 19)} UTC`)) : null,
+      ),
+      controls,
+      p.ok ? pinBox : null,
+      out,
+      p.ok ? checkList(p, false) : h("p", { class: "diag" }, p.reason),
+      p.ok && p.blockers.length ? h("p", { class: "diag" }, p.blockers.join(" ")) : null,
+      h("button", { type: "button", class: "link full-report", on: { click: () => { BeaconUI.selectTab("verifier"); BeaconUI.runReport(entry.base); } } }, "Open the full report →"),
+    ];
   }
 
   static async probeSelected(base) {
-    const slot = $("#insp-passport");
     const button = $("#insp-probe");
     if (button) { button.disabled = true; button.textContent = "Probing…"; }
-    if (slot) slot.replaceChildren(h("p", { class: "muted small" }, `Reading ${hostOf(base)} from your browser…`));
     await BeaconUI.page.probe_agent_site({ url: base });
     BeaconUI.renderInspector();
   }
@@ -324,7 +435,7 @@ export class BeaconUI {
         h("div", {}, h("h2", {}, p.brand || p.networkName || hostOf(p.base || p.input)), h("p", { class: "mono muted" }, p.networkUrl || p.base || p.input), p.description ? h("p", { class: "small" }, p.description) : null),
         scoreBlock(p, true),
       ),
-      h("table", { class: "checks full" }, h("thead", {}, h("tr", {}, h("th", { scope: "col" }, h("span", { class: "visually-hidden" }, "Status")), h("th", { scope: "col" }, "Check"), h("th", { scope: "col", class: "num" }, "Points"))), h("tbody", {}, checkRows(p, true))),
+      checkList(p, true),
       h("p", { class: "mono muted small" }, `Probed ${p.probedAt.replace("T", " ").slice(0, 19)} UTC from ${p.callerOrigin}. Weights add to 100; an unchecked item earns nothing.`),
     );
     const right = h("div", { class: "report-right" });
@@ -332,10 +443,10 @@ export class BeaconUI {
       right.append(
         h("section", { class: "block" }, h("h3", {}, "Pins"),
           h("dl", { class: "kv compact" },
-            h("dt", {}, "manifest sha256"), h("dd", { class: "mono hash" }, p.manifestSha256),
-            h("dt", {}, "network sha256"), h("dd", { class: "mono hash" }, p.networkSha256 || "—"),
-            h("dt", {}, "agents"), h("dd", { class: "mono" }, (p.agents || []).join(", ") || "—"),
-            h("dt", {}, "allowed peers"), h("dd", { class: "mono" }, (p.allowedPeers || []).join(", ") || "none"),
+            h("dt", {}, "Manifest SHA-256"), h("dd", { class: "mono hash" }, p.manifestSha256),
+            h("dt", {}, "Network SHA-256"), h("dd", { class: "mono hash" }, p.networkSha256 || "—"),
+            h("dt", {}, "Agents"), h("dd", { class: "mono" }, (p.agents || []).join(", ") || "—"),
+            h("dt", {}, "Allowed peers"), h("dd", { class: "mono" }, (p.allowedPeers || []).join(", ") || "none"),
           ),
           h("div", { id: "pin-box", class: "pin-box" }, BeaconUI.pinBox(p)),
         ),
@@ -393,11 +504,11 @@ export class BeaconUI {
     }
     block.append(
       h("dl", { class: "kv compact" },
-        h("dt", {}, "publisher"), h("dd", {}, a.publisher?.name || "—"),
-        h("dt", {}, "key"), h("dd", { class: "mono hash" }, a.keyFingerprint || "—"),
-        h("dt", {}, "signature"), h("dd", {}, a.signatureValid ? badge("ok", "ECDSA P-256 valid") : badge("bad", "invalid")),
-        h("dt", {}, "issued"), h("dd", { class: "mono" }, a.issuedAt || "—"),
-        h("dt", {}, "origins"), h("dd", { class: "mono" }, a.origins?.join(", ") || "any"),
+        h("dt", {}, "Publisher"), h("dd", {}, a.publisher?.name || "—"),
+        h("dt", {}, "Key"), h("dd", { class: "mono hash" }, a.keyFingerprint || "—"),
+        h("dt", {}, "Signature"), h("dd", {}, a.signatureValid ? badge("ok", "ECDSA P-256 valid") : badge("bad", "invalid")),
+        h("dt", {}, "Issued"), h("dd", { class: "mono" }, a.issuedAt || "—"),
+        h("dt", {}, "Origins"), h("dd", { class: "mono" }, a.origins?.join(", ") || "any"),
       ),
       h("table", { class: "files" }, h("tbody", {}, (a.subjects || []).map((s) => h("tr", {},
         h("td", { class: "mono" }, s.path),
@@ -417,22 +528,22 @@ export class BeaconUI {
   }
 
   /** The page's own pin flow: the same preview and commit the agent uses, after a dialog. */
-  static async pinFlow(base) {
-    const box = $("#pin-box");
+  static async pinFlow(base, box = $("#pin-box")) {
+    const again = (p) => (box.id === "pin-box" && p ? BeaconUI.pinBox(p) : []);
     box.replaceChildren(h("p", { class: "small muted" }, "Running the pre-check: probing the site again…"));
     const preview = await BeaconUI.page.preview_trust_pin({ url: base });
     const passport = BeaconUI.registry.passportFor(base);
     if (!preview.ok) {
-      box.replaceChildren(h("p", { class: "diag" }, preview.reason), ...(passport ? BeaconUI.pinBox(passport) : []));
+      box.replaceChildren(h("p", { class: "diag" }, preview.reason), ...again(passport));
       return;
     }
     const confirmed = await BeaconUI.confirmDialog(BeaconUI.pinDialogContent(preview, { url: base, expectedVersion: preview.version, expectedManifestSha256: preview.manifestSha256 }, location.origin));
     if (!confirmed) {
-      box.replaceChildren(h("p", { class: "small muted" }, "Not pinned."), ...BeaconUI.pinBox(passport));
+      box.replaceChildren(h("p", { class: "small muted" }, "Not pinned."), ...again(passport));
       return;
     }
     const result = await BeaconUI.page.commit_trust_pin({ url: base, expectedVersion: preview.version, expectedManifestSha256: preview.manifestSha256 });
-    box.replaceChildren(h("p", { class: result.ok ? "small ok-text" : "diag" }, result.ok ? `Pinned as receipt #${result.seq} · ${short(result.receiptSha256, 12)}` : result.reason), ...BeaconUI.pinBox(BeaconUI.registry.passportFor(base) || passport));
+    box.replaceChildren(h("p", { class: result.ok ? "small ok-text" : "diag" }, result.ok ? `Pinned as receipt #${result.seq} · ${short(result.receiptSha256, 12)}` : result.reason), ...again(BeaconUI.registry.passportFor(base) || passport));
   }
 
   /** What the pin dialog says: shared by the page's button and the assistant (site.js). */
@@ -483,7 +594,7 @@ export class BeaconUI {
     });
     BeaconUI.renderLedger();
     BeaconUI.registry.ledger.fingerprint().then((fp) => {
-      $("#ledger-key").replaceChildren(h("dt", {}, "ledger key"), h("dd", { class: "mono", title: fp }, short(fp, 23)), h("dt", {}, "storage"), h("dd", {}, "this browser only (IndexedDB key, localStorage receipts)"), h("dt", {}, "chain"), h("dd", { id: "ledger-chain" }, "not verified yet"));
+      $("#ledger-key").replaceChildren(h("dt", {}, "Ledger key"), h("dd", { class: "mono", title: fp }, short(fp, 23)), h("dt", {}, "Storage"), h("dd", {}, "this browser only (IndexedDB key, localStorage receipts)"), h("dt", {}, "Chain"), h("dd", { id: "ledger-chain" }, "not verified yet"));
     });
   }
 
