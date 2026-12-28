@@ -15,9 +15,17 @@ working system:
 
 The second site, **Fieldcraft Optical** (`demo-shop/`), is a camera repair bench built
 with `agentify-dom`. BeaconGrid's agent can probe it, pin it and ask it for a quote, and
-Fieldcraft's bridge lets any site on the web ask it for prices and turnaround.
+Fieldcraft's bridge lets any site on the web ask it for prices and turnaround. Its page is a
+calibration bench: pick a service, watch the bench schedule (drop-off, queue, bench days,
+ready date) change as you toggle rush or quantity, then sign the claim check.
+
+Below BeaconGrid's tabs, a four-step **trust workflow** ribbon (select peer → live 11-check
+probe → test-call bridge → pin signed receipt) shows where the focused peer stands and jumps to
+each step.
 
 ![BeaconGrid directory with a live Trust Passport for Fieldcraft Optical](docs_dev/screenshot-beacongrid.png)
+
+![Fieldcraft Optical, built with agentify-dom](docs_dev/screenshot-fieldcraft.png)
 
 ## Trust Passport permalink and README badge
 
@@ -49,9 +57,15 @@ When the passport is done, two buttons sit under the score:
 The badge shows the score of the probe you copied it from; anyone who clicks it gets a
 fresh live probe. The logic is in `site/passport-share.js` (no DOM, tested in Node).
 
-![Verifier: a 100/100 Attested live passport for Fieldcraft Optical with the badge copied](docs_dev/screenshot-verifier.png)
+## Compare two peers
 
-![Fieldcraft Optical, built with agentify-dom](docs_dev/screenshot-fieldcraft.png)
+In the Verifier, **Fieldcraft Optical vs PortDesk**, **vs HarborQuote** or **Compare with
+another peer** probes two sites live and puts them side by side: both score rings, the
+security posture (transport, CORS, closed peer policy, bridge read-only scope, ECDSA
+attestation) and an 11-check diff with every difference marked. The diff is built in
+`site/compare.js` (no DOM, tested in Node).
+
+![Verifier: Fieldcraft Optical (100/100) and PortDesk (90/100) compared side by side from their public HTTPS origins](docs_dev/screenshot-verifier.png)
 
 ## Run it
 
@@ -61,7 +75,7 @@ Node 22 or newer. From this folder:
 npm install            # esbuild only, to minify agentify-dom (dev dependency)
 npm run build:networks # build agentify-dom, run the official builder on both sites, sign both
 npm run serve          # BeaconGrid http://127.0.0.1:8082 · Fieldcraft http://localhost:8083
-npm test               # 85 node:test tests
+npm test               # 97 node:test tests
 npm run verify         # library check + builder --check on both sites + tests
 ```
 
@@ -103,6 +117,8 @@ site/                      BeaconGrid (network: beacongrid)
   shared-reads.js          the two reads the bridge shares: schemas + availability "bridge", callerOrigins ["*"]
   action-specs.js          every action's schema for the page (all local-only)
   passport-share.js        ?probe= validation, README badge, passport JSON report (no DOM)
+  compare.js               side-by-side passport diff: security posture and 11 checks (no DOM)
+  journey.js               the four-step trust workflow ribbon's state (no DOM)
   site-actions.js          registers the 5 page actions
   bridge/bridge-actions.js the 2 reads shared with every site
   playground.js            agentify-dom playground

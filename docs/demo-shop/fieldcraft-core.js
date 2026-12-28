@@ -2,15 +2,15 @@
 // action bridge (bridge/bridge-actions.js) both import this module, so a partner site
 // gets the same quote the page shows.
 
-/** The bench's services. Prices in cents; benchDays are working days on the bench. */
+/** The bench's services. Prices in cents; benchDays are working days on the bench; stage names that work on the schedule. */
 export const SERVICES = Object.freeze([
-  { id: "af-calibration", name: "Lens autofocus calibration", detail: "Front- and back-focus correction on the collimator, per lens.", priceCents: 8500, benchDays: 3, rush: true },
-  { id: "sensor-clean", name: "Sensor wet clean and inspection", detail: "Swab clean, dust map and hot-pixel check.", priceCents: 6500, benchDays: 1, rush: true },
-  { id: "element-clean", name: "Internal element cleaning", detail: "Haze and fungus removal. Needs 48 hours of drying, so no rush service.", priceCents: 14000, benchDays: 5, rush: false },
-  { id: "aperture-service", name: "Aperture blade service", detail: "Degrease, re-seat and time the blades.", priceCents: 12000, benchDays: 4, rush: true },
-  { id: "shutter-service", name: "Shutter speed test and service", detail: "Film bodies: measured at every speed, adjusted and logged.", priceCents: 9500, benchDays: 4, rush: true },
-  { id: "rangefinder-align", name: "Rangefinder alignment", detail: "Vertical and horizontal patch alignment at infinity and close focus.", priceCents: 11000, benchDays: 3, rush: true },
-  { id: "mtf-report", name: "Collimation and MTF bench report", detail: "Centering check with a printed MTF chart. Runs on a fixed schedule, so no rush service.", priceCents: 16000, benchDays: 2, rush: false },
+  { id: "af-calibration", stage: "Collimator service", name: "Lens autofocus calibration", detail: "Front- and back-focus correction on the collimator, per lens.", priceCents: 8500, benchDays: 3, rush: true },
+  { id: "sensor-clean", stage: "Sensor clean", name: "Sensor wet clean and inspection", detail: "Swab clean, dust map and hot-pixel check.", priceCents: 6500, benchDays: 1, rush: true },
+  { id: "element-clean", stage: "Element cleaning", name: "Internal element cleaning", detail: "Haze and fungus removal. Needs 48 hours of drying, so no rush service.", priceCents: 14000, benchDays: 5, rush: false },
+  { id: "aperture-service", stage: "Aperture service", name: "Aperture blade service", detail: "Degrease, re-seat and time the blades.", priceCents: 12000, benchDays: 4, rush: true },
+  { id: "shutter-service", stage: "Shutter service", name: "Shutter speed test and service", detail: "Film bodies: measured at every speed, adjusted and logged.", priceCents: 9500, benchDays: 4, rush: true },
+  { id: "rangefinder-align", stage: "Rangefinder alignment", name: "Rangefinder alignment", detail: "Vertical and horizontal patch alignment at infinity and close focus.", priceCents: 11000, benchDays: 3, rush: true },
+  { id: "mtf-report", stage: "MTF report", name: "Collimation and MTF bench report", detail: "Centering check with a printed MTF chart. Runs on a fixed schedule, so no rush service.", priceCents: 16000, benchDays: 2, rush: false },
 ]);
 
 /** Pricing and scheduling rules, shown on the page in the same words. */
@@ -22,6 +22,7 @@ export const RULES = Object.freeze({
   queueDays: 2,
   maxTicketLines: 8,
   dropOffWindowDays: 14,
+  warrantyDays: 90,
 });
 
 export const SERVICE_IDS = SERVICES.map((s) => s.id);
@@ -132,6 +133,53 @@ export function quote({ serviceId, quantity = 1, rush = false, dropOffDate }) {
     queueDays: rush ? 0 : RULES.queueDays,
     dropOff: describeDate(drop),
     readyBy: describeDate(readyBy),
+  };
+}
+
+/** A calendar day as the bench schedule prints it: {iso, weekday: "Mon", day: 4, month: "Jan"}. */
+export function dayParts(value) {
+  const d = parse(value);
+  return { iso: value, weekday: DAY_NAMES[d.getUTCDay()], day: d.getUTCDate(), month: MONTHS[d.getUTCMonth()] };
+}
+
+/**
+ * The bench schedule of one quote, for the page's visual timeline: the drop-off day, then
+ * every calendar day up to the ready day, marked queue, bench or weekend (closed).
+ *
+ * :param args: {serviceId, quantity, rush, dropOffDate}, as for quote().
+ * :return: {ok, quote, stage, queueDays, benchDays, workingDays, dropOff, ready, days,
+ *   warrantyDays, summary}, or the quote's refusal.
+ */
+export function benchSchedule(args) {
+  const q = quote(args);
+  if (!q.ok) return q;
+  const { stage } = findService(q.serviceId);
+  const days = [{ ...dayParts(q.dropOff.iso), kind: "dropoff" }];
+  for (let date = q.dropOff.iso, worked = 0; worked < q.workingDays;) {
+    date = addDays(date, 1);
+    if (isWeekend(parse(date))) {
+      days.push({ ...dayParts(date), kind: "weekend" });
+      continue;
+    }
+    worked++;
+    days.push({ ...dayParts(date), kind: worked <= q.queueDays ? "queue" : "bench" });
+  }
+  const benchDays = q.workingDays - q.queueDays;
+  const dropOff = dayParts(q.dropOff.iso);
+  const ready = dayParts(q.readyBy.iso);
+  const queue = q.queueDays ? `${q.queueDays}d bench queue` : "queue skipped";
+  return {
+    ok: true,
+    quote: q,
+    stage,
+    queueDays: q.queueDays,
+    benchDays,
+    workingDays: q.workingDays,
+    dropOff,
+    ready,
+    days,
+    warrantyDays: RULES.warrantyDays,
+    summary: `Drop-off ${dropOff.weekday} → ${queue} → ${benchDays}d ${stage.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())} → Ready ${ready.weekday} · ${RULES.warrantyDays}-day warranty`,
   };
 }
 

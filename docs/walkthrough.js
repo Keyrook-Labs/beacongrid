@@ -22,7 +22,11 @@ export class Walkthrough {
       {
         title: "Ask Fieldcraft's bridge for a quote (the read a partner's agent runs)",
         call: () => ["bridge estimate_turnaround", { serviceId: "af-calibration", quantity: 1 }],
-        run: (args) => browserBridgeCall(new URL("bridge/action-bridge.html", peer).href, "estimate_turnaround", args),
+        run: async (args) => {
+          const result = await browserBridgeCall(new URL("bridge/action-bridge.html", peer).href, "estimate_turnaround", args);
+          BeaconUI.noteCall(peer, "estimate_turnaround", result.ok);
+          return result;
+        },
       },
       {
         title: "Pre-check the pin",

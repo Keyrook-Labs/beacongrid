@@ -4,6 +4,8 @@
 import { CATEGORIES, SNAPSHOT_TIERS, entryView, localPeerBase, rank, snapshotTier } from "./registry-core.js";
 import { DIRECTORY_META, FEATURED_META } from "./directory-data.js";
 import { browserBridgeCall } from "./verifier.js";
+import { STEPS, journeySteps } from "./journey.js";
+import { PRESETS, buildComparison, siteName } from "./compare.js";
 import { PUBLIC_HOME, badgeMarkdown, parseProbeParam, passportFilename, passportReportText, probePermalink, scoreTone } from "./passport-share.js";
 
 export { scoreTone };
@@ -31,6 +33,20 @@ const hostOf = (url) => { try { const u = new URL(url); return `${u.host}${u.pat
 
 export const TIER_LABEL = { reachable: "Reachable", "cors-missing": "No CORS", unreachable: "Unreachable", invalid: "Invalid JSON", "local-peer": "Local peer" };
 const MARK = { pass: "✓", partial: "◐", warn: "!", fail: "✕", unchecked: "–", info: "i" };
+/** One-line check names for the inspector's card and the comparison; the full report shows each full label. */
+const CARD_LABEL = {
+  transport: "HTTPS transport", manifest: "Manifest readable cross-origin", manifest_shape: "Manifest names network and router",
+  network: "Network file with its front agent", peer_policy: "Closed peer policy", secrets: "No credentials in public files",
+  bridge: "Action bridge answers", caller_origins: "No writes shared with strangers", discovery: "Discovery files",
+  links: "links.json peer map", attestation: "ECDSA P-256 attestation",
+};
+/** Checks whose differences the comparison's posture table already puts in words. */
+const IN_POSTURE = new Set(["transport", "manifest", "peer_policy", "bridge", "caller_origins", "attestation"]);
+const STEP_MARK = { done: "✓", failed: "!", skipped: "–" };
+const STEP_STATE = { done: "done", current: "current step", todo: "to do", failed: "failed", skipped: "not available" };
+/** Where each journey step happens, in the directory's inspector and in a full report. */
+const INSPECTOR_TARGETS = { probe: "#insp-probe", call: "#insp-call", pin: "#insp-pin" };
+const REPORT_TARGETS = { probe: "#report .report-head h2", call: "#report .bridge-action button:not(:disabled)", pin: "#pin-box button" };
 
 /** A small status badge, colored by class. */
 export function badge(kind, text) {
@@ -72,9 +88,9 @@ function scoreBlock(passport, large = false) {
 
 /** The passport's checks as a checklist: mark, label, optional detail, points. */
 function checkList(passport, withDetail = true) {
-  return h("ul", { class: `checklist ${withDetail ? "full" : ""}` }, passport.checks.map((c) => h("li", { class: `check ${c.status}` },
+  return h("ul", { class: `checklist ${withDetail ? "full" : ""}` }, passport.checks.map((c) => h("li", { class: `check ${c.status}`, title: withDetail ? null : `${c.label}: ${c.detail}` },
     h("span", { class: `mark-dot ${c.status}`, title: c.status, "aria-label": c.status }, MARK[c.status] || "?"),
-    h("span", { class: "check-text" }, h("span", { class: "check-label" }, c.label), withDetail ? h("span", { class: "check-detail" }, c.detail) : null),
+    h("span", { class: "check-text" }, h("span", { class: "check-label" }, withDetail ? c.label : CARD_LABEL[c.id] || c.label), withDetail ? h("span", { class: "check-detail" }, c.detail) : null),
     h("span", { class: "check-pts mono" }, `${c.points}/${c.weight}`),
   )));
 }
@@ -97,6 +113,11 @@ export class BeaconUI {
   static selectedId = null;
   static reportBase = null;
   static previews = new Map();
+  /** The peer the trust workflow ribbon follows: the last one selected or probed. */
+  static journeyBase = null;
+  /** The last bridge test call of each peer in this session: base → {name, ok}. */
+  static testCalls = new Map();
+  static compareRun = 0;
 
   static start(App) {
     BeaconUI.App = App;
@@ -104,8 +125,10 @@ export class BeaconUI {
     BeaconUI.page = App.page;
     $("#origin-note").textContent = `origin ${location.origin}`;
     BeaconUI.setupTabs();
+    BeaconUI.setupJourney();
     BeaconUI.setupDirectory();
     BeaconUI.setupVerifier();
+    BeaconUI.setupCompare();
     BeaconUI.setupLedger();
     BeaconUI.registry.onChange(BeaconUI.onRegistryChange);
     BeaconUI.renderMeta();
@@ -149,6 +172,7 @@ export class BeaconUI {
     BeaconUI.renderMeta();
     BeaconUI.renderLedger();
     if (BeaconUI.selectedId) BeaconUI.renderInspector();
+    BeaconUI.renderJourney();
   }
 
   static renderMeta() {
@@ -167,10 +191,11 @@ export class BeaconUI {
 
   // ---- Tabs ----
   static setupTabs() {
-    for (const tab of document.querySelectorAll("[role=tab]")) {
+    // The main tab bar only: the playground's generated file tabs are tabs too.
+    for (const tab of document.querySelectorAll(".tabs [role=tab]")) {
       tab.addEventListener("click", () => BeaconUI.selectTab(tab.dataset.tab));
       tab.addEventListener("keydown", (event) => {
-        const tabs = [...document.querySelectorAll("[role=tab]")];
+        const tabs = [...document.querySelectorAll(".tabs [role=tab]")];
         const i = tabs.indexOf(tab);
         if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
           const next = tabs[(i + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
@@ -186,7 +211,8 @@ export class BeaconUI {
   }
 
   static selectTab(name, updateHash = true) {
-    for (const tab of document.querySelectorAll("[role=tab]")) {
+    document.body.dataset.tab = name;
+    for (const tab of document.querySelectorAll(".tabs [role=tab]")) {
       const on = tab.dataset.tab === name;
       tab.setAttribute("aria-selected", String(on));
       tab.tabIndex = on ? 0 : -1;
@@ -316,6 +342,7 @@ export class BeaconUI {
       row.setAttribute("aria-selected", String(on));
     }
     BeaconUI.renderInspector();
+    if (BeaconUI.entry()) BeaconUI.focusPeer(BeaconUI.entry().base);
   }
 
   static entry() {
@@ -346,7 +373,7 @@ export class BeaconUI {
         badge(`snap-${tier}`, TIER_LABEL[tier]),
       ),
       h("p", { class: "insp-desc" }, entry.description),
-      h("div", { id: "insp-passport", class: "passport-card" }, BeaconUI.passportCard(entry, passport)),
+      h("div", { id: "insp-passport", class: `passport-card tone-${scoreTone(passport)}` }, BeaconUI.passportCard(entry, passport)),
       view.declaredActions.length ? h("div", { class: "chips" }, h("span", { class: "chips-label" }, view.callableByPeers ? "Declared actions · bridge shares reads" : "Declared actions"), ...view.declaredActions.map((a) => h("code", { class: "chip" }, a))) : null,
       h("dl", { class: "kv compact" }, facts.map(([k, v, cls]) => [h("dt", {}, k), h("dd", { class: cls || "", title: k.includes("SHA") ? snap.manifestSha256 || "" : v }, v)])),
     );
@@ -372,6 +399,7 @@ export class BeaconUI {
           const result = await browserBridgeCall(bridge.url, read.name, args);
           out.textContent = `${read.name}(${JSON.stringify(args)}) → ${result.ok ? "ok" : "refused"}\n${JSON.stringify(result.ok ? result.value : { error: result.reason }, null, 2).slice(0, 4000)}`;
           button.disabled = false;
+          BeaconUI.noteCall(entry.base, read.name, result.ok);
         } } }, "Test-call bridge"),
       h("button", { type: "button", class: "secondary", id: "insp-pin", disabled: !p?.ok, title: p?.ok ? "Sign a receipt binding this site to its manifest SHA-256. You confirm first." : "Probe first",
         on: { click: () => BeaconUI.pinFlow(entry.base, pinBox) } }, "Pin manifest SHA-256"),
@@ -423,6 +451,7 @@ export class BeaconUI {
   }
 
   static async runReport(url) {
+    BeaconUI.closeCompare();
     $("#probe-url").value = url;
     const report = $("#report");
     const button = $("#probe-button");
@@ -433,6 +462,7 @@ export class BeaconUI {
       const compact = await BeaconUI.page.probe_agent_site({ url });
       const passport = compact.base ? BeaconUI.registry.passportFor(compact.base) : null;
       BeaconUI.reportBase = passport?.base || null;
+      if (passport?.base) BeaconUI.focusPeer(passport.base);
       report.replaceChildren(passport ? BeaconUI.fullReport(passport) : h("p", { class: "diag" }, compact.reason || "The probe failed."));
       if (passport?.ok && !$("#panel-verifier").hidden) BeaconUI.syncPermalink(passport.base);
     } finally {
@@ -443,9 +473,9 @@ export class BeaconUI {
 
   static fullReport(p) {
     const files = [["agent-manifest.json", p.files.manifest], ["network", p.files.network], ["links.json", p.files.links], ["agent-mcp.json", p.files.agentMcp], [".well-known/nsdeploy.json", p.files.wellKnown], ["attestation.json", p.files.attestation]];
-    const left = h("div", { class: "report-left" },
+    const left = h("div", { class: `report-left tone-${scoreTone(p)}` },
       h("div", { class: "report-head" },
-        h("div", {}, h("h2", {}, p.brand || p.networkName || hostOf(p.base || p.input)), h("p", { class: "mono muted" }, p.networkUrl || p.base || p.input), p.description ? h("p", { class: "small" }, p.description) : null),
+        h("div", {}, h("h2", { tabindex: "-1" }, p.brand || p.networkName || hostOf(p.base || p.input)), h("p", { class: "mono muted" }, p.networkUrl || p.base || p.input), p.description ? h("p", { class: "small" }, p.description) : null),
         scoreBlock(p, true),
       ),
       p.ok ? BeaconUI.shareBar(p) : null,
@@ -562,6 +592,7 @@ export class BeaconUI {
         const result = await browserBridgeCall(b.url, action.name, parsed);
         out.textContent = JSON.stringify(result.ok ? result.value : { error: result.reason }, null, 2).slice(0, 6000);
         call.disabled = false;
+        BeaconUI.noteCall(p.base, action.name, result.ok);
       } } }, "Test-call");
       block.append(h("div", { class: "bridge-action" },
         h("div", { class: "bridge-row" }, h("code", {}, action.name), badge(`effect-${action.effect}`, action.effect), call),
@@ -658,6 +689,195 @@ export class BeaconUI {
       document.body.append(dialog);
       dialog.showModal();
     });
+  }
+
+  // ---- Trust workflow ribbon ----
+  static setupJourney() {
+    $("#journey-steps").replaceChildren(...STEPS.map((step, i) => h("li", { "data-step": step.id },
+      h("button", { type: "button", on: { click: () => BeaconUI.jump(step.id) } },
+        h("span", { class: "step-mark", "aria-hidden": "true" }, String(i + 1)),
+        h("span", { class: "step-text" }, h("span", { class: "step-title" }, step.title), h("span", { class: "step-note" })),
+        h("span", { class: "visually-hidden step-state" }),
+      ))));
+  }
+
+  static focusPeer(base) {
+    BeaconUI.journeyBase = base;
+    BeaconUI.renderJourney();
+  }
+
+  static noteCall(base, name, ok) {
+    BeaconUI.testCalls.set(base, { name, ok });
+    BeaconUI.renderJourney();
+  }
+
+  static renderJourney() {
+    const base = BeaconUI.journeyBase;
+    const entry = base ? BeaconUI.registry.entries.find((e) => e.base === base) : null;
+    const passport = base ? BeaconUI.registry.passportFor(base) : null;
+    const steps = journeySteps({
+      listed: BeaconUI.registry.entries.length,
+      name: base ? entry?.name || (passport ? siteName(passport) : hostOf(base)) : null,
+      passport,
+      call: BeaconUI.testCalls.get(base),
+      receipt: base ? BeaconUI.registry.ledger.latestFor(base)?.payload : null,
+    });
+    for (const step of steps) {
+      const item = $(`#journey-steps [data-step="${step.id}"]`);
+      item.className = `step ${step.status}`;
+      item.querySelector(".step-mark").textContent = STEP_MARK[step.status] || String(step.n);
+      item.querySelector(".step-note").textContent = step.note;
+      item.querySelector(".step-state").textContent = `, ${STEP_STATE[step.status]}`;
+      const button = item.querySelector("button");
+      button.title = `${step.title}: ${step.note}`;
+      if (step.status === "current" || step.status === "failed") button.setAttribute("aria-current", "step");
+      else button.removeAttribute("aria-current");
+    }
+  }
+
+  /**
+   * Take the visitor to where a journey step happens and focus its control. An unprobed
+   * peer is probed first, and a pending test call runs (both only read). Pinning waits for
+   * the visitor to press the button.
+   */
+  static async jump(step) {
+    const base = BeaconUI.journeyBase;
+    if (step === "select" || !base) {
+      BeaconUI.selectTab("directory");
+      $("#dir-rows tr.selected")?.scrollIntoView({ block: "nearest" });
+      $("#dir-query").focus();
+      return;
+    }
+    const entry = BeaconUI.registry.entries.find((e) => e.base === base);
+    // Stay with the Verifier's report when it shows this peer, or the peer is not listed.
+    const inReport = !entry || (!$("#panel-verifier").hidden && BeaconUI.reportBase === base);
+    if (inReport) {
+      BeaconUI.selectTab("verifier");
+      BeaconUI.closeCompare();
+      if (BeaconUI.reportBase !== base) await BeaconUI.runReport(base);
+    } else {
+      BeaconUI.selectTab("directory");
+      if (BeaconUI.selectedId !== entry.id) BeaconUI.select(entry.id);
+      if (!BeaconUI.registry.passportFor(base)) await BeaconUI.probeSelected(base);
+    }
+    const target = $((inReport ? REPORT_TARGETS : INSPECTOR_TARGETS)[step]);
+    if (!target) return;
+    target.scrollIntoView({ block: "nearest" });
+    target.focus({ preventScroll: true });
+    if (step === "call" && !BeaconUI.testCalls.get(base)?.ok && !target.disabled) {
+      target.click();
+      // The button is disabled while it calls: keep focus on the answer.
+      target.closest(".bridge-action, .passport-card")?.querySelector(".call-out")?.focus({ preventScroll: true });
+    }
+  }
+
+  // ---- Side-by-side comparison ----
+  static setupCompare() {
+    const form = $("#compare-form");
+    const toggle = $("#compare-toggle");
+    toggle.addEventListener("click", () => (form.hidden ? BeaconUI.openCompare() : BeaconUI.closeCompare()));
+    $("#compare-close").addEventListener("click", () => { BeaconUI.closeCompare(); toggle.focus(); });
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      BeaconUI.runCompare($("#compare-a").value, $("#compare-b").value);
+    });
+    $("#compare-presets").replaceChildren(...PRESETS.map((preset) => h("button", { type: "button", class: "secondary small", "data-compare": preset.id, on: { click: () => {
+      const fieldcraft = localPeerBase(location.href);
+      BeaconUI.openCompare(fieldcraft, preset.url);
+      BeaconUI.runCompare(fieldcraft, preset.url);
+    } } }, `Fieldcraft Optical vs ${preset.name}`)));
+  }
+
+  static openCompare(a = BeaconUI.reportBase || localPeerBase(location.href), b = "") {
+    $("#panel-verifier").classList.add("comparing");
+    $("#compare-form").hidden = false;
+    $("#compare-toggle").setAttribute("aria-expanded", "true");
+    $("#compare-a").value = a;
+    if (b) $("#compare-b").value = b;
+    else $("#compare-b").focus();
+  }
+
+  static closeCompare() {
+    BeaconUI.compareRun++;
+    $("#panel-verifier").classList.remove("comparing");
+    $("#compare-form").hidden = true;
+    $("#compare-toggle").setAttribute("aria-expanded", "false");
+    $("#compare-button").disabled = false;
+    $("#compare-button").textContent = "Compare live";
+    $("#compare-report").hidden = true;
+    $("#report").hidden = false;
+  }
+
+  /** Probe both sites live, side by side, and render the differences. */
+  static async runCompare(first, second) {
+    const run = ++BeaconUI.compareRun;
+    const out = $("#compare-report");
+    const button = $("#compare-button");
+    $("#report").hidden = true;
+    out.hidden = false;
+    button.disabled = true;
+    button.textContent = "Probing both…";
+    out.replaceChildren(h("p", { class: "muted empty sheet" }, `Probing ${first} and ${second} live from your browser…`));
+    const refuse = (reason) => h("p", { class: "diag" }, reason);
+    try {
+      const results = await Promise.all([first, second].map((url) => BeaconUI.page.probe_agent_site({ url })));
+      if (run !== BeaconUI.compareRun) return;
+      const passports = results.map((r) => (r.base ? BeaconUI.registry.passportFor(r.base) : null));
+      const failed = results.find((r, i) => !passports[i]);
+      if (failed) out.replaceChildren(refuse(failed.reason || "The probe failed."));
+      else if (passports[0].base === passports[1].base) out.replaceChildren(refuse("Both addresses are the same site. Choose two different peers."));
+      else out.replaceChildren(BeaconUI.comparisonView(buildComparison(...passports), passports));
+    } catch (error) {
+      if (run === BeaconUI.compareRun) out.replaceChildren(refuse(`The comparison failed: ${error.message}`));
+    } finally {
+      if (run === BeaconUI.compareRun) {
+        button.disabled = false;
+        button.textContent = "Compare live";
+      }
+    }
+  }
+
+  /** Two score rings, the verdict, the security posture and the 11-check diff. */
+  static comparisonView(cmp, passports) {
+    const peer = (key, p) => h("div", { class: `peer peer-${key}` },
+      gauge(p, 76),
+      h("div", { class: "peer-text" },
+        h("span", { class: "peer-key mono" }, `Peer ${key.toUpperCase()}`),
+        h("h2", {}, cmp[key].name),
+        h("span", { class: "peer-url mono muted", title: p.base || p.input }, hostOf(p.base || p.input)),
+        h("span", { class: "peer-badges" },
+          badge(`tier-${p.tier}`, p.tierLabel || p.tier),
+          cmp.leader === key ? h("span", { class: "lead-tag mono" }, `+${Math.abs(cmp.scoreDelta)}`) : null,
+          h("button", { type: "button", class: "link", "aria-label": `Full passport of ${cmp[key].name}`, on: { click: () => BeaconUI.runReport(p.base || p.input) } }, "Full passport →"),
+        ),
+      ),
+    );
+    const head = (title) => h("thead", {}, h("tr", {}, h("th", { scope: "col" }, title), h("th", { scope: "col" }, cmp.a.name), h("th", { scope: "col" }, cmp.b.name)));
+    const tag = (row) => (row.differs ? h("span", { class: "differs-tag" }, "differs") : null);
+    const posture = h("table", { class: "compare-table posture" }, head("Security posture"),
+      h("tbody", {}, cmp.posture.map((row) => h("tr", { class: row.differs ? "differs" : "", "data-fact": row.id },
+        h("th", { scope: "row" }, row.label, tag(row)),
+        ["a", "b"].map((key) => h("td", { class: `tone-${row[key].tone}`, title: row[key].full }, h("strong", {}, row[key].summary), h("span", { class: "fact-detail" }, row[key].detail)))))));
+    const checks = h("table", { class: "compare-table checks" }, head("11-check diff"),
+      h("tbody", {}, cmp.checks.map((row) => h("tr", { class: row.differs ? "differs" : "", "data-check": row.id },
+        h("th", { scope: "row", title: row.label }, CARD_LABEL[row.id] || row.label, tag(row)),
+        ["a", "b"].map((key) => h("td", { title: row[key].detail },
+          h("span", { class: "check-cell" },
+            h("span", { class: `mark-dot ${row[key].status}`, "aria-label": row[key].status }, MARK[row[key].status] || "?"),
+            h("span", { class: "mono" }, `${row[key].points}/${row.weight}`)),
+          row.differs && !IN_POSTURE.has(row.id) ? h("span", { class: "fact-detail" }, row[key].detail) : null))))));
+    return h("div", { class: "compare" },
+      h("div", { class: "compare-head sheet" },
+        peer("a", passports[0]),
+        h("div", { class: "verdict" },
+          h("span", { class: "vs", "aria-hidden": "true" }, "vs"),
+          h("p", {}, cmp.verdict),
+          h("span", { class: "mono muted", title: `Probed from ${passports[0].callerOrigin}` }, `Both probed live ${cmp.a.probedAt.slice(11, 19)} UTC`),
+        ),
+        peer("b", passports[1]),
+      ),
+      h("div", { class: "compare-grid" }, h("div", { class: "sheet" }, posture), h("div", { class: "sheet" }, checks)),
+    );
   }
 
   // ---- Ledger ----

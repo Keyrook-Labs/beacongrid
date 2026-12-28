@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="Fieldcraft Optical: lens calibration, rangefinder alignment and shutter service, with live quotes, a turnaround estimator and signed job tickets. An Open Agentic Website built with agentify-dom.">
+    <meta name="theme-color" content="#17191d">
     <title>Fieldcraft Optical · Repair and Calibration Bench</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="styles.css">
@@ -11,20 +12,34 @@
     <script type="module" src="site.js"></script>
   </head>
   <body>
+    <!-- One engraved icon per bench service; shop.js references them with <use>. -->
+    <svg class="sprite" aria-hidden="true" focusable="false">
+      <symbol id="i-af-calibration" viewBox="0 0 24 24"><path d="M3 7.5v-3A1.5 1.5 0 0 1 4.5 3h3M16.5 3h3A1.5 1.5 0 0 1 21 4.5v3M21 16.5v3a1.5 1.5 0 0 1-1.5 1.5h-3M7.5 21h-3A1.5 1.5 0 0 1 3 19.5v-3M12 4.5V7M12 17v2.5M4.5 12H7M17 12h2.5"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-sensor-clean" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9" y="9" width="6" height="6" rx=".5"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></symbol>
+      <symbol id="i-element-clean" viewBox="0 0 24 24"><path d="M9 3c4.5 3.2 4.5 14.8 0 18C4.5 17.8 4.5 6.2 9 3ZM9 7c1.7 2.3 1.7 7.7 0 10M17.5 4.5v5M15 7h5M18 14.5v3M16.5 16h3"/></symbol>
+      <symbol id="i-aperture-service" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M16 12l-5.15 8.93M14 15.46H3.69M10 15.46 4.85 6.54M8 12l5.15-8.93M10 8.54h10.31M14 8.54l5.16 8.92"/></symbol>
+      <symbol id="i-shutter-service" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M10 2.5h4M12 2.5V6M17.6 7.9l1.7-1.7M12 13.5l3.2-3.6M12 8v1M17.5 13.5h-1M12 19v-1M6.5 13.5h1"/><circle cx="12" cy="13.5" r="1.1" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-rangefinder-align" viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><rect x="6.5" y="8.5" width="7" height="5.5"/><rect x="10.5" y="10.5" width="7" height="5.5" stroke-dasharray="1.8 1.6"/></symbol>
+      <symbol id="i-mtf-report" viewBox="0 0 24 24"><path d="M4 3.5V20h16.5M6.5 6.5c4 .2 6.8 1.2 8.8 3.8 1.6 2.1 2.6 4.8 4.7 5.7"/><path d="M6.5 11c2.8.2 4.6 1.4 6.4 3.3 1.7 1.8 3.9 2.8 7.1 3" stroke-dasharray="2 1.8"/></symbol>
+    </svg>
+
     <header class="masthead">
       <a class="wordmark" href="#top" id="top">
-        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="10.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="12" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 1.5v5M12 17.5v5M1.5 12h5M17.5 12h5" stroke="currentColor" stroke-width="1.5"/></svg>
+        <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="#cfc9bc" stroke-width="3" stroke-dasharray="1.1 1.35"/><circle cx="16" cy="16" r="11" fill="none" stroke="#f1ede4" stroke-width="1"/><circle cx="16" cy="16" r="8.2" fill="#0d0f12" stroke="#8d877c" stroke-width="1"/><path d="M19.29 16l-4.24 7.34M17.64 18.85H9.17M14.36 18.85l-4.24-7.34M12.71 16l4.24-7.34M14.36 13.15h8.47M17.64 13.15l4.24 7.34" fill="none" stroke="#cfc9bc" stroke-width=".8"/><circle cx="16" cy="2" r="1.7" fill="#c2a063"/></svg>
         <span>Fieldcraft Optical</span>
       </a>
       <span class="tagline">Repair and calibration bench</span>
       <nav aria-label="Sections"><a href="#services">Services</a><a href="#estimate">Estimate</a><a href="#ticket">Job ticket</a><a href="#assistant">Ask the bench</a></nav>
       <p class="attest" id="attestation-chip" title="ECDSA P-256 publisher attestation over this site's agent files">Publisher attestation: checking…</p>
     </header>
+    <div class="focus-scale" aria-hidden="true"></div>
 
     <main>
       <section class="intro" aria-labelledby="intro-heading">
-        <p class="eyebrow">Independent optics workshop · Marrow Point</p>
-        <h1 id="intro-heading">Calibration and repair for lenses, rangefinders and film bodies.</h1>
+        <div class="intro-copy">
+          <p class="eyebrow">Independent optics workshop · Marrow Point</p>
+          <h1 id="intro-heading">Calibration and repair for lenses, rangefinders and film bodies.</h1>
+        </div>
         <ul class="facts">
           <li data-oaw-state="benchQueue" id="fact-queue">Bench queue: 2 working days before bench time starts.</li>
           <li data-oaw-state="hours" id="fact-hours">Open Monday to Friday, 09:00 to 17:30. Closed on weekends.</li>
@@ -33,14 +48,22 @@
         <p class="demo-note" data-oaw-state="demoNote" id="fact-demo">Demo workshop for the Open Agentic Web Challenge: quotes use the real rules on this page, but no repair is booked and nothing is charged.</p>
       </section>
 
-      <div class="bench-grid">
-        <section id="services" class="panel" aria-labelledby="services-heading">
-          <div class="panel-head">
+      <nav class="journey" aria-label="Repair journey">
+        <ol>
+          <li data-step="select"><a href="#services"><span class="dial" aria-hidden="true">1</span><span class="journey-text"><span class="journey-title">Select optical services</span><span class="journey-note" id="journey-select">Pick from the bench list</span></span></a></li>
+          <li data-step="schedule"><a href="#estimate"><span class="dial" aria-hidden="true">2</span><span class="journey-text"><span class="journey-title">Check bench queue &amp; ready date</span><span class="journey-note" id="journey-schedule">Use the turnaround estimator</span></span></a></li>
+          <li data-step="sign"><a href="#ticket"><span class="dial" aria-hidden="true">3</span><span class="journey-text"><span class="journey-title">Sign &amp; reserve job ticket</span><span class="journey-note" id="journey-sign">Name and email; pay at drop-off</span></span></a></li>
+        </ol>
+      </nav>
+
+      <div class="workbench">
+        <section id="services" class="card services" aria-labelledby="services-heading">
+          <div class="card-head">
             <h2 id="services-heading">Services</h2>
-            <span class="mono muted" id="services-count"></span>
+            <span class="engraved" id="services-count"></span>
           </div>
           <table class="ledger">
-            <thead><tr><th scope="col">Service</th><th scope="col" class="num">Days</th><th scope="col">Rush</th><th scope="col" class="num">Price</th><th scope="col"><span class="visually-hidden">Add</span></th></tr></thead>
+            <thead><tr><th scope="col">Service</th><th scope="col" class="num">Bench</th><th scope="col" class="num">Price</th><th scope="col"><span class="visually-hidden">Add</span></th></tr></thead>
             <tbody id="service-rows"></tbody>
           </table>
           <ul class="rules" id="rules">
@@ -51,52 +74,74 @@
           </ul>
         </section>
 
-        <div class="side">
-          <section id="estimate" class="panel" aria-labelledby="estimate-heading">
-            <div class="panel-head"><h2 id="estimate-heading">Turnaround estimator</h2><span class="effect read">read</span></div>
-            <form id="estimate-form" data-oaw-action="estimate_turnaround" data-oaw-effect="read" data-oaw-description="Price one service line and give its ready-by date.">
-              <label class="wide">Service
-                <select id="est-service" data-oaw-param="serviceId" required></select>
-              </label>
-              <label>Quantity
+        <section id="estimate" class="card estimator" aria-labelledby="estimate-heading">
+          <div class="card-head"><h2 id="estimate-heading">Turnaround estimator</h2><span class="effect read">read</span></div>
+          <form id="estimate-form" data-oaw-action="estimate_turnaround" data-oaw-effect="read" data-oaw-description="Price one service line and give its ready-by date.">
+            <label class="wide">Service
+              <select id="est-service" data-oaw-param="serviceId" required></select>
+            </label>
+            <div class="field">
+              <label for="est-qty">Quantity</label>
+              <span class="stepper">
+                <button type="button" data-delta="-1" aria-label="One fewer" aria-controls="est-qty">−</button>
                 <input id="est-qty" data-oaw-param="quantity" type="number" min="1" max="6" step="1" value="1" required>
-              </label>
-              <label>Drop-off
-                <input id="est-date" data-oaw-param="dropOffDate" type="date">
-              </label>
-              <label class="check"><input id="est-rush" data-oaw-param="rush" type="checkbox"> Rush</label>
-              <div class="buttons">
-                <button type="submit">Estimate</button>
-                <button type="button" class="secondary" id="est-add">Add to ticket</button>
-              </div>
-            </form>
-            <output id="estimate-out" class="quote" for="estimate-form" aria-live="polite"></output>
-          </section>
+                <button type="button" data-delta="1" aria-label="One more" aria-controls="est-qty">+</button>
+              </span>
+            </div>
+            <label>Drop-off
+              <input id="est-date" data-oaw-param="dropOffDate" type="date">
+            </label>
+            <label class="switch wide">
+              <input id="est-rush" data-oaw-param="rush" type="checkbox" role="switch">
+              <span>Rush</span>
+              <span class="switch-note" id="est-rush-note">+40%, skips queue, halves bench days</span>
+            </label>
+            <div id="bench-schedule" class="schedule wide" role="group" aria-label="Bench schedule"></div>
+            <output id="estimate-out" class="quote wide" for="est-service est-qty est-date est-rush" aria-live="polite"></output>
+            <div class="buttons">
+              <button type="submit">Estimate</button>
+              <button type="button" class="secondary" id="est-add">Add to ticket</button>
+            </div>
+          </form>
+        </section>
 
-          <section id="ticket" class="panel" aria-labelledby="ticket-heading">
-            <div class="panel-head"><h2 id="ticket-heading">Job ticket</h2><span class="mono muted" id="ticket-version">v0</span></div>
-            <p id="ticket-empty" class="muted">No lines yet. Add a service from the table or the estimator.</p>
+        <section id="ticket" class="claim" aria-labelledby="ticket-heading">
+          <header class="claim-head">
+            <p class="claim-brand">Fieldcraft Optical · Bench claim check</p>
+            <div class="claim-title">
+              <h2 id="ticket-heading">Job ticket</h2>
+              <p class="claim-no">No. <span id="claim-no">draft</span></p>
+              <span class="version-badge" id="ticket-version" title="Ticket version: every change adds one">v0</span>
+            </div>
+          </header>
+          <div class="perforation" aria-hidden="true"></div>
+          <div class="claim-body">
+            <p id="ticket-empty" class="claim-empty">No lines yet. Add a service from the bench list or the estimator.</p>
             <ol id="ticket-lines" class="lines"></ol>
+            <dl id="ticket-breakdown" class="breakdown"></dl>
             <p class="total-row"><span>Total</span><strong id="ticket-total" class="mono">$0.00</strong></p>
+            <p id="ticket-ready" class="ready-line" hidden></p>
+
+            <div id="reservation" class="reservation" role="region" aria-labelledby="reservation-heading" tabindex="-1" hidden>
+              <h3 id="reservation-heading" class="visually-hidden">Bench slot reserved</h3>
+              <div id="stamp" class="stamp"></div>
+              <dl id="reservation-details" class="kv"></dl>
+              <p class="muted">The receipt is signed with an ECDSA P-256 key made in this tab. Refreshing the page clears it.</p>
+            </div>
+
             <form id="reserve-form" data-oaw-action="reserve_job_ticket" data-oaw-effect="irreversible" data-oaw-description="Reserve a bench slot for the ticket.">
               <label>Name <input id="res-name" data-oaw-param="customerName" maxlength="80" autocomplete="name" required></label>
               <label>Email <input id="res-email" data-oaw-param="email" type="email" maxlength="120" autocomplete="email" required></label>
               <label>Drop-off <input id="res-date" data-oaw-param="dropOffDate" type="date" required></label>
               <label>Notes <input id="res-notes" data-oaw-param="notes" maxlength="300" placeholder="Optional"></label>
-              <div class="buttons wide"><button type="submit" id="reserve-button">Reserve bench slot</button><span class="effect irreversible">irreversible</span></div>
+              <div class="buttons wide"><button type="submit" id="reserve-button">Sign &amp; reserve slot</button><span class="effect irreversible">irreversible</span></div>
             </form>
             <p id="reserve-error" class="error" role="alert" hidden></p>
-          </section>
-        </div>
+          </div>
+        </section>
       </div>
 
-      <section id="reservation" class="panel receipt" aria-labelledby="reservation-heading" tabindex="-1" hidden>
-        <div class="panel-head"><h2 id="reservation-heading">Bench slot reserved</h2><span class="effect ok">signed</span></div>
-        <dl id="reservation-details" class="kv"></dl>
-        <p class="muted">The receipt is signed with an ECDSA P-256 key made in this tab. Refreshing the page clears it.</p>
-      </section>
-
-      <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
+      <section id="assistant" class="assistant card" aria-labelledby="assistant-heading">
         <h2 id="assistant-heading">Ask the bench</h2>
         <p>Ask what a service costs, when it would be ready, or have the assistant build and reserve your job ticket. Other agent websites can ask it for prices and turnaround too.</p>
         <p class="assistant-note">Your messages and this page's data go to the LLM provider you choose in the settings below. You confirm anything that cannot be undone before it happens.</p>

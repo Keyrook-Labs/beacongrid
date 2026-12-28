@@ -29,25 +29,37 @@
       <span class="tabs-note mono" id="origin-note"></span>
     </nav>
 
+    <!-- Where the focused peer stands: select, probe, test-call, pin. Rendered by page-ui.js. -->
+    <nav class="journey" id="journey" aria-label="Trust workflow">
+      <span class="journey-lead" aria-hidden="true">Trust workflow</span>
+      <ol id="journey-steps"></ol>
+    </nav>
+
     <main>
       <!-- Directory: filters, the list, and the selected site's passport. -->
       <section id="panel-directory" class="panel-page directory" role="tabpanel" aria-labelledby="tab-directory">
         <aside class="filters" aria-label="Filters">
-          <label class="field">Search
-            <input id="dir-query" type="search" placeholder="calibration, deadline, attest…" maxlength="120" autocomplete="off">
-          </label>
-          <label class="field">Declared action
-            <input id="dir-capability" type="search" placeholder="estimate, search_…" maxlength="60" autocomplete="off">
-          </label>
-          <fieldset>
-            <legend>Snapshot</legend>
-            <div id="dir-tiers" class="options"></div>
-          </fieldset>
-          <label class="toggle"><input id="dir-callable" type="checkbox"> Callable by peers</label>
-          <fieldset>
-            <legend>Category <span class="muted">(auto)</span></legend>
-            <div id="dir-categories" class="options"></div>
-          </fieldset>
+          <div class="well">
+            <label class="field">Search
+              <input id="dir-query" type="search" placeholder="calibration, attest…" maxlength="120" autocomplete="off">
+            </label>
+            <label class="field">Declared action
+              <input id="dir-capability" type="search" placeholder="estimate, search_…" maxlength="60" autocomplete="off">
+            </label>
+          </div>
+          <div class="well">
+            <fieldset>
+              <legend>Snapshot</legend>
+              <div id="dir-tiers" class="options"></div>
+            </fieldset>
+            <label class="toggle"><input id="dir-callable" type="checkbox"> Callable by peers</label>
+          </div>
+          <div class="well">
+            <fieldset>
+              <legend>Category <span class="muted">(auto)</span></legend>
+              <div id="dir-categories" class="options"></div>
+            </fieldset>
+          </div>
         </aside>
 
         <div class="list" aria-label="Directory">
@@ -75,10 +87,23 @@
           <input id="probe-url" type="text" inputmode="url" placeholder="https://example.org/ · agent-manifest.json · .network.json · network URL" maxlength="300" autocomplete="off" required>
           <button type="submit" id="probe-button">Probe live</button>
           <div class="quick" id="probe-quick" aria-label="Examples"></div>
+          <div class="quick compare-quick" role="group" aria-label="Compare two peers">
+            <span class="muted">Compare:</span>
+            <span class="quick" id="compare-presets"></span>
+            <button type="button" class="secondary small" id="compare-toggle" aria-expanded="false" aria-controls="compare-form">Compare with another peer</button>
+          </div>
+        </form>
+        <form id="compare-form" class="compare-bar sheet" aria-label="Compare two peers side by side" hidden>
+          <label class="field">Peer A <input id="compare-a" type="text" inputmode="url" placeholder="https://first.example/" maxlength="300" autocomplete="off" required></label>
+          <span class="vs" aria-hidden="true">vs</span>
+          <label class="field">Peer B <input id="compare-b" type="text" inputmode="url" placeholder="https://second.example/" maxlength="300" autocomplete="off" required></label>
+          <button type="submit" id="compare-button">Compare live</button>
+          <button type="button" class="secondary" id="compare-close">Close</button>
         </form>
         <div class="report" id="report">
           <p class="empty muted">Paste any Open Agentic Website address. BeaconGrid reads its public agent files from your browser, asks its action bridge what it shares with this origin, verifies any publisher signature, and scores a Trust Passport. Nothing is sent anywhere else.</p>
         </div>
+        <div class="report" id="compare-report" aria-live="polite" hidden></div>
       </section>
 
       <!-- Trusted peers: the visitor's signed, append-only ledger. -->

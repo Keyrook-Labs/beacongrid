@@ -253,6 +253,7 @@ export async function probeSite(input, { fetch: fetchImpl = globalThis.fetch, br
   const mode = manifest.peer_policy?.mode;
   const peers = Array.isArray(manifest.allowed_peers) ? manifest.allowed_peers : [];
   passport.allowedPeers = peers.slice(0, 20);
+  passport.peerPolicy = typeof mode === "string" ? mode.slice(0, 20) : null;
   if (mode === "closed") put("peer_policy", "pass", `Closed; ${peers.length} allowed peer origin${peers.length === 1 ? "" : "s"}.`);
   else put("peer_policy", "warn", mode ? `peer_policy.mode is "${mode}": the network may contact any site.` : "No peer_policy: the runtime's default applies.");
 

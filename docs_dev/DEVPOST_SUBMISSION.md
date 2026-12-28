@@ -62,6 +62,12 @@ publisher signature over the agent files; and scores 11 transparent checks summi
 tampered files, and it tells "CORS blocked" apart from "host down". A check it could not
 run earns nothing.
 
+**Guided trust workflow and side-by-side comparison.** A four-step ribbon (select peer, live
+11-check probe, test-call bridge, pin signed receipt) shows where a peer stands and jumps to
+each step. The Verifier can probe two peers at once and diff their security posture (CORS,
+closed peer policy, bridge read-only scope, ECDSA attestation) and all 11 checks, with
+one-click presets against PortDesk and HarborQuote.
+
 **Shareable passports.** `?probe=<https://…>` opens the Verifier and probes a site at
 once, so any team can link a live check of its own site:
 `https://keyrook-labs.github.io/beacongrid/?probe=https://fieldcraft-optical.pages.dev/`.
@@ -84,8 +90,9 @@ actions, a confirmation hook that refuses before any dialog opens, ECDSA P-256 a
 signing and verification, and a scaffold generator whose output passes the official
 `build_network.mjs` with 0 errors and 0 warnings. BeaconGrid has a playground tab for it.
 
-**Fieldcraft Optical.** A camera repair bench built with agentify-dom: live quotes,
-working-day turnaround, a job ticket and a signed reservation. Its bridge shares its price
+**Fieldcraft Optical.** A camera repair bench built with agentify-dom: live quotes, a visual
+bench schedule (drop-off, queue, bench days, ready date, warranty), a claim-check job ticket
+and a signed reservation. Its bridge shares its price
 and turnaround reads with every site; BeaconGrid's agent asks it after a consent card.
 
 ### How we built it
@@ -94,7 +101,7 @@ Both sites follow the agentify-website skill exactly: the runtime copied unchang
 networks built with the skill's builder (0 errors, 0 warnings on both), the template's
 grounding and partner rules, a two-agent BeaconGrid network where a clerk alone holds the
 irreversible pin, and BYOK through the runtime (Otari, OpenRouter, OpenAI, Anthropic). The
-registry, prober and ledger are DOM-free modules, so 85 `node:test` tests drive the same
+registry, prober and ledger are DOM-free modules, so 97 `node:test` tests drive the same
 code the page runs, against the real runtime registry and the real site files. Web Crypto
 does every hash and signature; no third-party script loads.
 
