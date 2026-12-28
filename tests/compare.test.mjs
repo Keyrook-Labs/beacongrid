@@ -1,11 +1,14 @@
 // The Verifier's side-by-side comparison: the 11-check diff, the security posture (transport,
-// CORS, peer policy, bridge scope, attestation), the verdict and the quick presets.
+// CORS, peer policy, shared actions, callerOrigins scope, attestation), the verdict, the
+// preset addresses in development and on the hosted site, and the declared callerOrigins.
 import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
-import { PRESETS, buildComparison, siteName } from "../site/compare.js";
+import { PRESETS, buildComparison, declaredCallerOrigins, presetOf, presetPair, presetsFor, readDeclaredScope, siteName } from "../site/compare.js";
 import { FEATURED } from "../site/directory-data.js";
+import { localPeerBase } from "../site/registry-core.js";
 import { CHECKS, probeSite } from "../site/verifier.js";
+import { siteServer } from "../scripts/serve.mjs";
 import { BEACONGRID, FIELDCRAFT, ROOT, fakeFetch, fieldcraftBridge, readText } from "./helpers.mjs";
 
 const CALLER = "http://127.0.0.1:8082";
@@ -43,7 +46,7 @@ test("security differences: peer policy, bridge scope and attestation, each with
   const cmp = buildComparison(strong, weak);
   assert.equal(cmp.leader, "a");
   assert.equal(cmp.scoreDelta, strong.score - weak.score);
-  assert.deepEqual(cmp.differingPosture, ["transport", "peer_policy", "bridge", "attestation"]);
+  assert.deepEqual(cmp.differingPosture, ["transport", "peer_policy", "bridge", "caller_origins", "attestation"]);
   assert.deepEqual([fact(cmp, "peer_policy").a.summary, fact(cmp, "peer_policy").b.summary, fact(cmp, "peer_policy").leader], ["Closed", 'Mode "open"', "a"]);
   assert.deepEqual([fact(cmp, "bridge").a.summary, fact(cmp, "bridge").b.summary, fact(cmp, "bridge").b.tone], ["Read-only", "Shares writes", "bad"]);
   assert.deepEqual([fact(cmp, "bridge").a.detail, fact(cmp, "bridge").a.full], ["2 shared reads, no writes", "Shared reads: list_calibration_services, estimate_turnaround"]);
@@ -70,4 +73,107 @@ test("names fall back from brand to host, and the presets are the featured peers
   assert.equal(siteName({ brand: null, networkName: null, base: "https://a.example:8443/x/" }), "a.example:8443");
   assert.equal(siteName({ brand: "Brand", base: "https://a.example/" }), "Brand");
   assert.deepEqual(PRESETS.map((p) => [p.name, p.url]), FEATURED.map((e) => [e.name, e.url]));
+  assert.deepEqual(PRESETS.map((p) => p.label), ["Compare PortDesk vs Fieldcraft", "Compare HarborQuote vs Fieldcraft"]);
+});
+
+test("a preset puts the featured peer first and the local Fieldcraft second in development", () => {
+  const local = localPeerBase("http://127.0.0.1:8082/");
+  const { a, b, label } = presetPair("portdesk", local);
+  assert.deepEqual([a, b, label], ["https://keyrook-labs.github.io/portdesk/", "http://localhost:8083/", "Compare PortDesk vs Fieldcraft"]);
+  assert.deepEqual([presetPair("harborquote", local).a, presetPair("harborquote", local).b], ["https://harborquote-peer.pages.dev/", "http://localhost:8083/"]);
+  assert.equal(presetPair("nandaseal", local), null);
+  assert.equal(presetPair("javascript:alert(1)", local), null, "?compare= takes preset ids only");
+  assert.equal(presetOf(a, b, local), "portdesk");
+  assert.equal(presetOf(b, a, local), null, "swapped peers are not the preset");
+  assert.deepEqual(presetsFor(local, local).map((p) => p.id), ["portdesk", "harborquote"]);
+  assert.deepEqual(presetsFor("https://harborquote-peer.pages.dev/", local).map((p) => p.id), ["harborquote"]);
+  assert.deepEqual(presetsFor("https://other.example/", local), []);
+});
+
+test("on other ports the dev server names the local Fieldcraft, and the preset uses it", async () => {
+  const served = async (options) => {
+    const server = siteServer(path.join(ROOT, "site"), options);
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      return await (await fetch(`http://127.0.0.1:${server.address().port}/`)).text();
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  };
+  const page = await served({ partnerUrl: "http://localhost:18113/" });
+  const partner = page.match(/<meta name="beacongrid-partner-url" content="([^"]+)">/)?.[1];
+  assert.equal(partner, "http://localhost:18113/");
+  assert.doesNotMatch(await served(), /beacongrid-partner-url/, "the default ports need no tag");
+  const before = globalThis.document;
+  globalThis.document = { querySelector: () => ({ getAttribute: () => partner }) };
+  try {
+    assert.equal(presetPair("portdesk", localPeerBase("http://127.0.0.1:18112/")).b, "http://localhost:18113/");
+  } finally {
+    globalThis.document = before;
+  }
+});
+
+const hostedPage = await readText("docs/index.html");
+const hostedPartner = hostedPage.match(/<meta name="beacongrid-partner-url" content="([^"]+)">/)?.[1];
+
+test("on the hosted site a preset compares both peers over HTTPS", { skip: !hostedPartner && "docs/ was built without PARTNER_URL" }, () => {
+  const before = globalThis.document;
+  globalThis.document = { querySelector: (selector) => (selector.includes("beacongrid-partner-url") ? { getAttribute: () => hostedPartner } : null) };
+  try {
+    const fieldcraft = localPeerBase("https://keyrook-labs.github.io/beacongrid/");
+    assert.deepEqual([presetPair("portdesk", fieldcraft).a, presetPair("portdesk", fieldcraft).b], ["https://keyrook-labs.github.io/portdesk/", "https://fieldcraft-optical.pages.dev/"]);
+  } finally {
+    globalThis.document = before;
+  }
+});
+
+test("declaredCallerOrigins reads inline, const and static arrays, and gives up on anything else", () => {
+  assert.deepEqual(declaredCallerOrigins('register({ callerOrigins: ["*"] })'), ["*"]);
+  assert.deepEqual(declaredCallerOrigins("const PARTNERS = ['https://a.example', 'https://b.example'];\nregister({ callerOrigins: PARTNERS })"), ["https://a.example", "https://b.example"]);
+  assert.deepEqual(declaredCallerOrigins('class B { static EVERY_SITE = ["*"]; go() { return { callerOrigins: B.EVERY_SITE }; } }'), ["*"]);
+  assert.deepEqual(declaredCallerOrigins('// callerOrigins: ["https://comment.example"]\n/* callerOrigins: X */\nf({ callerOrigins: [] })'), []);
+  assert.equal(declaredCallerOrigins("import { EVERY } from './x.js';\nf({ callerOrigins: EVERY })"), null, "defined elsewhere");
+  assert.equal(declaredCallerOrigins("f({ callerOrigins: [location.origin] })"), null, "not a literal");
+  assert.equal(declaredCallerOrigins('const A = ["*"];\nf({ callerOrigins: A });\ng({ callerOrigins: other })'), null, "one unresolved mention");
+  assert.equal(declaredCallerOrigins("export const nothing = 1;"), null);
+  const tricky = 'const ACCEPT = "image/*"; // the site\'s list: callerOrigins: ["https://comment.example"]\nf({ callerOrigins: ["*"] }); /* */';
+  assert.deepEqual(declaredCallerOrigins(tricky), ["*"], "a comment opener inside a string opens nothing");
+});
+
+test("the declared scope is read from the peer's own bridge module, and marked signed only when attested", async () => {
+  const fieldcraft = await readDeclaredScope(await probe(FIELDCRAFT), fakeFetch());
+  assert.deepEqual(fieldcraft, { origins: ["*"], path: "bridge/bridge-actions.js", signed: true });
+  const beacongrid = await readDeclaredScope(await probe(BEACONGRID), fakeFetch());
+  assert.deepEqual(beacongrid, { origins: null, path: "bridge/bridge-actions.js", signed: true }, "BeaconGrid declares them in shared-reads.js");
+  const weak = await readDeclaredScope(await weakPeer(), fakeFetch({ "https://weak.example": path.join(ROOT, "demo-shop") }));
+  assert.deepEqual(weak, { origins: ["*"], path: "bridge/bridge-actions.js", signed: false }, "no attestation");
+  const elsewhere = fakeFetch(undefined, { override: { "http://localhost:8083/bridge/agent-manifest.json": '{"actions":{"module":"https://evil.example/x.js"}}' } });
+  assert.equal(await readDeclaredScope(await probe(FIELDCRAFT), elsewhere), null, "a module on another origin is not read");
+  assert.equal(elsewhere.requests.some((r) => r.url.startsWith("https://evil.example")), false);
+  assert.equal(await readDeclaredScope(await probe("https://down.example/"), fakeFetch()), null);
+  const bare = fakeFetch(undefined, { override: { "http://localhost:8083/bridge/agent-manifest.json": '{"networks":[{"name":"fieldcraft"}]}' } });
+  assert.equal(await readDeclaredScope(await probe(FIELDCRAFT), bare), null, "a bridge that shares nothing names no module");
+  assert.equal(bare.requests.length, 1, "and nothing else is requested");
+});
+
+test("the callerOrigins row says who the bridge answers, and admits what it cannot test", async () => {
+  const fieldcraft = await probe(FIELDCRAFT);
+  const beacongrid = await probe(BEACONGRID);
+  const declared = [await readDeclaredScope(fieldcraft, fakeFetch()), await readDeclaredScope(beacongrid, fakeFetch())];
+  const row = fact(buildComparison(fieldcraft, beacongrid, { declared }), "caller_origins");
+  assert.deepEqual([row.a.summary, row.a.detail, row.a.tone], ['Any site ["*"]', '2 reads answer this origin. Declares ["*"] in signed code.', "good"]);
+  assert.match(row.a.full, /^Offered to http:\/\/127\.0\.0\.1:8082: list_calibration_services, estimate_turnaround\. Read from bridge\/bridge-actions\.js/);
+  assert.deepEqual([row.b.summary, row.b.detail, row.b.tone], ["Same origin", "A stranger's view is not tested. Not stated in bridge/bridge-actions.js.", "neutral"]);
+  const bare = fact(buildComparison(fieldcraft, await weakPeer()), "caller_origins");
+  assert.deepEqual([bare.a.summary, bare.a.detail], ["Open to this site", "2 reads answer this origin."], "no claim of * without the declaration");
+  assert.deepEqual([bare.b.summary, bare.b.tone, bare.leader], ["Writes open to strangers", "bad", "a"]);
+  assert.match(bare.b.detail, /^reserve_job_ticket \(irreversible\) answers this origin\./);
+});
+
+test("the shared-actions row lists each action the bridge offers", async () => {
+  const cmp = buildComparison(await probe(FIELDCRAFT), await weakPeer());
+  assert.equal(fact(cmp, "bridge").label, "Shared bridge actions");
+  assert.deepEqual(fact(cmp, "bridge").a.actions, [{ name: "list_calibration_services", effect: "read" }, { name: "estimate_turnaround", effect: "read" }]);
+  assert.deepEqual(fact(cmp, "bridge").b.actions.map((a) => [a.name, a.effect]), [["estimate_turnaround", "read"], ["reserve_job_ticket", "irreversible"]]);
 });

@@ -94,10 +94,18 @@ export const TEMPLATES = Object.freeze([
 ]);
 
 export const BRIDGE_FILE = "bridge/bridge-actions.js";
+/** The vendored library the generated app.js imports; the .zip carries it. */
+export const LIB_PATH = "lib/agentify-dom.js";
 export const isActionName = (name) => /^[A-Za-z][\w-]{0,79}$/.test(name || "");
 
 /** The names to share with every site: only reads, and only the listed ones. */
 export const sharedReads = (actions, share = []) => actions.filter((a) => a.effect === "read" && share.includes(a.name)).map((a) => a.name);
+
+/** The .zip's name: a lowercase ASCII slug of the site name, then -oaw-scaffold.zip. */
+export function zipName(site) {
+  const slug = String(site || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/đ/g, "d").replace(/[^a-z0-9]+/g, "-").slice(0, 60).replace(/^-+|-+$/g, "");
+  return `${slug || "site"}-oaw-scaffold.zip`;
+}
 
 const key = (name) => (name.includes("-") ? JSON.stringify(name) : name);
 const escapeHtml = (text) => String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -125,21 +133,26 @@ export const registerActions = agent.registerActions;
 `;
 }
 
-/** index.html for the generated site: the builder's markup, summarized, plus app.js. */
-export function pageHtml(site, actions, facts) {
+/**
+ * index.html for the generated site: the builder's markup unchanged, because app.js reads
+ * each action's inputs from these forms. The assistant's script is commented out until the
+ * skill's runtime/ and site.js are next to it, so the page loads without a missing file.
+ */
+export function pageHtml(site, markup) {
   return [
     "<!doctype html>",
     '<html lang="en">',
     "<head>",
     '  <meta charset="utf-8">',
+    '  <meta name="viewport" content="width=device-width, initial-scale=1">',
     `  <title>${escapeHtml(site)}</title>`,
+    '  <link rel="icon" href="data:,">',
     '  <script type="module" src="app.js"></script>',
-    '  <script type="module" src="site.js"></script> <!-- optional: the assistant -->',
+    "  <!-- Optional assistant: add the skill's runtime/ and site.js, then uncomment.",
+    '  <script type="module" src="site.js"></script> -->',
     "</head>",
     "<body>",
-    "  <!-- Paste the builder's data-oaw-* markup here, unchanged: -->",
-    ...actions.map((a) => `  <form data-oaw-action="${a.name}" data-oaw-effect="${a.effect}">…</form>`),
-    ...Object.keys(facts).map((k) => `  <p data-oaw-state="${escapeHtml(k)}">…</p>`),
+    String(markup).trim(),
     "</body>",
     "</html>",
     "",
@@ -171,10 +184,11 @@ export function registerActions(actions) {
 /**
  * Every file of the generated site, from the actions and facts read from its HTML.
  *
- * :param options: {site, offers, cannot, share, actions, facts}.
+ * :param options: {site, offers, cannot, share, actions, markup}. markup is the page HTML
+ *   the actions were read from.
  * :return: {files: {name: text}, shared: [names]}. Throws when there is nothing to generate.
  */
-export function scaffoldFiles({ site, offers, cannot = ["take payment", "deliver"], share = [], actions, facts = {} }) {
+export function scaffoldFiles({ site, offers, cannot = ["take payment", "deliver"], share = [], actions, markup = "" }) {
   const files = generateAgenticScaffold({
     siteName: site,
     offers: offers || undefined,
@@ -184,7 +198,7 @@ export function scaffoldFiles({ site, offers, cannot = ["take payment", "deliver
   const net = Object.keys(files).find((n) => n.endsWith(".hocon")).replace(/\.hocon$/, "");
   const shared = sharedReads(actions, share);
   files["app.js"] = quickstart(actions, net, shared);
-  files["index.html"] = pageHtml(site, actions, facts);
+  files["index.html"] = pageHtml(site, markup);
   if (shared.length) files[BRIDGE_FILE] = bridgeModule(actions, shared);
   return { files, shared };
 }

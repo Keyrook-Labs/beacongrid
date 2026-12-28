@@ -25,7 +25,7 @@ function generate(template) {
   const page = parseHtml(template.html);
   const actions = scanDeclarativeActions(page).filter((a) => isActionName(a.name));
   const facts = readPageFacts(page);
-  const { files, shared } = scaffoldFiles({ site: template.site, offers: template.offers, cannot: template.cannot, share: template.share, actions, facts });
+  const { files, shared } = scaffoldFiles({ site: template.site, offers: template.offers, cannot: template.cannot, share: template.share, actions, markup: template.html });
   const handlers = Object.fromEntries(actions.map((a) => [a.name, (args) => ({ demo: true, received: args })]));
   const agent = createDomAgent({ root: page, handlers, state: { name: "get_page_state", description: "Read the version." } });
   return { actions, facts, files, shared, agent };

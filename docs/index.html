@@ -67,7 +67,10 @@
         <div class="list" aria-label="Directory">
           <div class="list-head">
             <h1 id="dir-title">Open Agentic Websites</h1>
-            <span class="mono muted" id="dir-count"></span>
+            <span class="list-tools">
+              <button type="button" class="secondary small" id="dir-compare" title="Probe both peers live and put them side by side">Compare PortDesk vs Fieldcraft</button>
+              <span class="mono muted" id="dir-count"></span>
+            </span>
           </div>
           <div class="health" id="dir-health" aria-label="Ecosystem health"></div>
           <div class="scroll" id="dir-scroll">
@@ -89,8 +92,8 @@
           <input id="probe-url" type="text" inputmode="url" placeholder="https://example.org/ · agent-manifest.json · .network.json · network URL" maxlength="300" autocomplete="off" required>
           <button type="submit" id="probe-button">Probe live</button>
           <div class="quick" id="probe-quick" aria-label="Examples"></div>
-          <div class="quick compare-quick" role="group" aria-label="Compare two peers">
-            <span class="muted">Compare:</span>
+          <div class="quick compare-quick" role="group" aria-label="Compare two live peers">
+            <span class="muted">Live peers:</span>
             <span class="quick" id="compare-presets"></span>
             <button type="button" class="secondary small" id="compare-toggle" aria-expanded="false" aria-controls="compare-form">Compare with another peer</button>
           </div>
@@ -171,8 +174,8 @@
           <ul class="pg-checks" id="pg-checks" hidden></ul>
           <pre class="code output" id="pg-file" tabindex="0"></pre>
           <div class="file-foot">
-            <span class="muted small" title="node build_network.mjs &lt;site&gt;.hocon --manifest agent-manifest.json">Official check: <code>build_network.mjs --check</code></span>
-            <span class="buttons"><button type="button" class="secondary small" id="pg-download">Download</button><button type="button" class="secondary small" id="pg-download-all">Download all</button></span>
+            <span class="muted small" id="pg-foot-note" role="status" title="node build_network.mjs &lt;site&gt;.hocon --manifest agent-manifest.json">Official check: <code>build_network.mjs --check</code></span>
+            <span class="buttons"><button type="button" class="secondary small" id="pg-download">Download</button><button type="button" class="secondary small" id="pg-download-all">Download all</button><button type="button" class="small" id="pg-download-zip" title="Every generated file plus lib/agentify-dom.js, ready to unzip">Download .zip</button></span>
           </div>
         </div>
       </section>

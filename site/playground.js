@@ -6,7 +6,8 @@
 import { VERSION, createDomAgent, readPageFacts, scanDeclarativeActions } from "./lib/agentify-dom.js";
 import { trustedHtml } from "./runtime/trusted-types.js";
 import { badge, h } from "./page-ui.js";
-import { TEMPLATES, isActionName, scaffoldChecks, scaffoldFiles } from "./playground-core.js";
+import { LIB_PATH, TEMPLATES, isActionName, scaffoldChecks, scaffoldFiles, zipName } from "./playground-core.js";
+import { zipStore } from "./zip-store.js";
 
 // A small highlighter: tokens become spans with textContent, never HTML.
 const RULES = {
@@ -66,6 +67,9 @@ export class Playground {
   static checks = [];
   static agent = null;
   static actions = [];
+  /** The site name the current files were generated for. */
+  static site = "";
+  static libBytes = null;
 
   static mount() {
     document.querySelector("#pg-templates").replaceChildren(...TEMPLATES.map((t) => h("button", { type: "button", class: "pg-template", "data-template": t.id, "aria-pressed": "false", on: { click: () => Playground.load(t) } },
@@ -79,7 +83,8 @@ export class Playground {
     document.querySelector("#pg-log-clear").addEventListener("click", () => { document.querySelector("#pg-log").textContent = "Submit a form above."; });
     document.querySelector("#pg-download").addEventListener("click", () => Playground.download(Playground.current, Playground.files[Playground.current]));
     document.querySelector("#pg-download-all").addEventListener("click", () => Playground.download("agentify-scaffold.json", JSON.stringify({ generator: `agentify-dom ${VERSION}`, files: Playground.files }, null, 2)));
-    fetch(new URL("./lib/agentify-dom.js", import.meta.url)).then((r) => r.arrayBuffer()).then((bytes) => {
+    document.querySelector("#pg-download-zip").addEventListener("click", Playground.downloadZip);
+    Playground.library().then((bytes) => {
       document.querySelector("#pg-lib").textContent = `agentify-dom ${VERSION} · ${bytes.byteLength.toLocaleString("en-US")} B · 0 deps`;
       document.querySelector("#pg-lib").title = `${bytes.byteLength.toLocaleString("en-US")} bytes, zero-dependency ES module, as served to this page`;
     }).catch(() => {});
@@ -105,6 +110,8 @@ export class Playground {
     const actions = scanDeclarativeActions(doc).filter((a) => isActionName(a.name));
     const facts = readPageFacts(doc);
     const site = document.querySelector("#pg-site").value || "My Site";
+    Playground.site = site;
+    Playground.resetFootNote();
     document.querySelector("#pg-count").textContent = `${actions.length} action${actions.length === 1 ? "" : "s"} · ${Object.keys(facts).length} fact${Object.keys(facts).length === 1 ? "" : "s"}`;
     Playground.actions = actions;
     Playground.shared = [];
@@ -113,7 +120,8 @@ export class Playground {
       try {
         const { cannot, share } = Playground.template;
         const offers = document.querySelector("#pg-offers").value;
-        ({ files: Playground.files, shared: Playground.shared } = scaffoldFiles({ site, offers, cannot, share, actions, facts }));
+        const markup = document.querySelector("#pg-html").value;
+        ({ files: Playground.files, shared: Playground.shared } = scaffoldFiles({ site, offers, cannot, share, actions, markup }));
         const irreversible = actions.filter((a) => a.effect === "irreversible").length;
         status.textContent = [
           Playground.shared.length ? `${Playground.shared.length} read${Playground.shared.length === 1 ? "" : "s"} shared with every site` : null,
@@ -124,6 +132,7 @@ export class Playground {
         status.textContent = `Cannot generate: ${error.message}`;
       }
     } else status.textContent = "No data-oaw-action found. Add data-oaw-action=\"name\" to a form.";
+    document.querySelector("#pg-download-zip").disabled = !Object.keys(Playground.files).length;
     Playground.renderWidget(actions, Playground.shared);
     Playground.runChecks(actions);
     Playground.renderFiles();
@@ -205,9 +214,48 @@ export class Playground {
     setTimeout(() => { button.textContent = "Copy"; }, 1400);
   }
 
-  static download(name, text) {
-    if (!name || text === undefined) return;
-    const blob = new Blob([text], { type: "text/plain" });
+  /** The library's bytes as this page was served them, fetched once. */
+  static library() {
+    Playground.libBytes ??= fetch(new URL("./lib/agentify-dom.js", import.meta.url)).then(async (r) => {
+      if (!r.ok) throw new Error(`lib/agentify-dom.js answered ${r.status}`);
+      return new Uint8Array(await r.arrayBuffer());
+    }).catch((error) => { Playground.libBytes = null; throw error; });
+    return Playground.libBytes;
+  }
+
+  /** Every generated file plus the library app.js imports, in one store-mode .zip. */
+  static async downloadZip() {
+    const note = document.querySelector("#pg-foot-note");
+    const files = { ...Playground.files };
+    const name = zipName(Playground.site);
+    if (!Object.keys(files).length) return;
+    try {
+      files[LIB_PATH] = await Playground.library();
+      const zip = zipStore(files);
+      Playground.download(name, zip, "application/zip");
+      const text = `Saved ${name} · ${Object.keys(files).length} files · ${zip.length.toLocaleString("en-US")} B`;
+      note.textContent = text;
+      note.title = `${text}: ${Object.keys(files).join(", ")}`;
+      note.classList.add("ok-text");
+    } catch (error) {
+      note.textContent = `No .zip: ${error.message}`;
+      note.title = note.textContent;
+    }
+    note.dataset.result = "shown";
+  }
+
+  static resetFootNote() {
+    const note = document.querySelector("#pg-foot-note");
+    if (!note.dataset.result) return;
+    delete note.dataset.result;
+    note.classList.remove("ok-text");
+    note.title = "node build_network.mjs <site>.hocon --manifest agent-manifest.json";
+    note.replaceChildren("Official check: ", h("code", {}, "build_network.mjs --check"));
+  }
+
+  static download(name, data, type = "text/plain") {
+    if (!name || data === undefined) return;
+    const blob = new Blob([data], { type });
     const a = h("a", { href: URL.createObjectURL(blob), download: name.split("/").pop() });
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);

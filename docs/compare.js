@@ -1,13 +1,32 @@
 // Side-by-side comparison of two live Trust Passports: the security posture of each site
-// and the 11 checks row by row. No DOM and no network: page-ui.js probes both sites and
-// renders this, and the Node tests check it.
-import { CHECKS } from "./verifier.js";
+// and the 11 checks row by row. No DOM: page-ui.js probes both sites and renders this, and
+// the Node tests check it. The one network read, a site's declared callerOrigins, takes an
+// injectable fetch.
+import { sha256Hex } from "./lib/agentify-dom.js";
+import { CHECKS, fetchPublic } from "./verifier.js";
 
-/** The one-click comparisons: Fieldcraft Optical against a featured peer. */
+/** The one-click comparisons: a featured peer (Peer A) against Fieldcraft Optical (Peer B). */
 export const PRESETS = Object.freeze([
-  Object.freeze({ id: "portdesk", name: "PortDesk", url: "https://keyrook-labs.github.io/portdesk/" }),
-  Object.freeze({ id: "harborquote", name: "HarborQuote", url: "https://harborquote-peer.pages.dev/" }),
+  Object.freeze({ id: "portdesk", name: "PortDesk", url: "https://keyrook-labs.github.io/portdesk/", label: "Compare PortDesk vs Fieldcraft" }),
+  Object.freeze({ id: "harborquote", name: "HarborQuote", url: "https://harborquote-peer.pages.dev/", label: "Compare HarborQuote vs Fieldcraft" }),
 ]);
+
+/**
+ * A preset's two addresses. Fieldcraft's depends on where this page runs: its hosted origin,
+ * or the local peer in development (registry-core's localPeerBase).
+ *
+ * :return: {...preset, a, b} or null for an unknown id.
+ */
+export function presetPair(id, fieldcraft) {
+  const preset = PRESETS.find((p) => p.id === id);
+  return preset ? { ...preset, a: preset.url, b: fieldcraft } : null;
+}
+
+/** The id of the preset that compares these two addresses, or null. */
+export const presetOf = (a, b, fieldcraft) => PRESETS.find((p) => p.url === a && b === fieldcraft)?.id ?? null;
+
+/** The presets a directory entry is part of: Fieldcraft Optical is in all of them. */
+export const presetsFor = (base, fieldcraft) => PRESETS.filter((p) => base === fieldcraft || base === p.url);
 
 /** Short names for the checks, for the verdict sentence. */
 const SHORT = {
@@ -22,6 +41,7 @@ const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const fact = (summary, detail, tone, full = detail) => ({ summary, detail, tone, full });
 const unread = () => fact("Not read", "The manifest could not be read.", "neutral");
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const listNames = (actions) => actions.map((a) => `${a.name} (${a.effect})`).join(", ");
 
 /** Like the passport, no credit for HTTPS on a site whose manifest could not be read. */
 function transport(p) {
@@ -56,12 +76,84 @@ function bridgeScope(p) {
   if (bridge.status !== "connected") return fact("Bridge unavailable", bridge.reason, "bad");
   const writes = bridge.actions.filter((a) => a.effect !== "read");
   const reads = bridge.actions.filter((a) => a.effect === "read").map((a) => a.name);
+  const shared = bridge.actions.map(({ name, effect }) => ({ name, effect }));
   if (writes.length) {
-    const names = writes.map((w) => `${w.name} (${w.effect})`).join(", ");
-    return p.origin === p.callerOrigin ? fact("Writes, same origin", names, "neutral") : fact("Shares writes", names, "bad");
+    const names = listNames(writes);
+    return { ...(p.origin === p.callerOrigin ? fact("Writes, same origin", names, "neutral") : fact("Shares writes", names, "bad")), actions: shared };
   }
   if (!reads.length) return fact("Shares nothing", "Connected, with no actions for this origin.", "neutral");
-  return fact("Read-only", `${plural(reads.length, "shared read")}, no writes`, "good", `Shared reads: ${reads.join(", ")}`);
+  return { ...fact("Read-only", `${plural(reads.length, "shared read")}, no writes`, "good", `Shared reads: ${reads.join(", ")}`), actions: shared };
+}
+
+/**
+ * The callerOrigins a bridge module declares, read from its source: string literals, inline
+ * or in a const or static array in the same file.
+ *
+ * :return: The origins, or null when there is no mention or one cannot be resolved.
+ */
+export function declaredCallerOrigins(source) {
+  // Drop comments, keeping strings whole: "image/*" or "https://" must not start one.
+  const code = source.replace(/("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (_, string) => string ?? "");
+  const arrays = new Map([...code.matchAll(/\b(?:const|static)\s+([A-Za-z_$][\w$]*)\s*=\s*\[([^\]]*)\]/g)].map((m) => [m[1], m[2]]));
+  const mentions = [...code.matchAll(/\bcallerOrigins\s*:\s*(\[[^\]]*\]|[A-Za-z_$][\w$.]*)/g)].map((m) => m[1]);
+  const origins = new Set();
+  for (const value of mentions) {
+    const list = value.startsWith("[") ? value.slice(1, -1) : arrays.get(value.split(".").pop());
+    if (list === undefined) return null;
+    for (const item of list.split(",").map((s) => s.trim()).filter(Boolean)) {
+      const literal = item.match(/^(["'`])([^"'`$]*)\1$/);
+      if (!literal) return null;
+      origins.add(literal[2]);
+    }
+  }
+  return mentions.length ? [...origins] : null;
+}
+
+/**
+ * Read the callerOrigins that a probed site's bridge module declares. Only a module on the
+ * site's own origin is read, as its bridge would load it; none of it runs here.
+ *
+ * :param passport: A passport from probeSite whose bridge connected.
+ * :return: {origins, path, signed} or null when there is no module to read. origins is null
+ *   when the file does not state them; signed means the publisher attestation covers
+ *   exactly these bytes.
+ */
+export async function readDeclaredScope(passport, fetchImpl = globalThis.fetch) {
+  if (passport.bridge?.status !== "connected") return null;
+  try {
+    const folder = new URL("./", passport.bridge.url);
+    const manifest = await fetchPublic(new URL("agent-manifest.json", folder).href, fetchImpl);
+    const entry = JSON.parse(manifest.text).actions?.module;
+    if (typeof entry !== "string") return null;
+    const module = new URL(entry, folder);
+    if (module.origin !== passport.origin) return null;
+    const file = await fetchPublic(module.href, fetchImpl);
+    if (!file.ok) return null;
+    const path = module.href.startsWith(passport.base) ? module.href.slice(passport.base.length) : module.pathname;
+    const subject = passport.attestation?.ok ? passport.attestation.subjects.find((s) => s.path === path) : null;
+    return { origins: declaredCallerOrigins(file.text), path, signed: !!subject && subject.expected === (await sha256Hex(file.bytes)) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Who the bridge answers, as seen from this origin, plus what its module declares. From the
+ * site's own origin a stranger's view cannot be tested, and the cell says so.
+ */
+function callerScope(p, declared) {
+  if (!p.ok) return unread();
+  const bridge = p.bridge || {};
+  if (bridge.status === "none") return fact("No bridge", "No action is offered to any site.", "neutral");
+  if (bridge.status !== "connected") return fact("Not checked", bridge.reason || "The bridge did not answer.", "neutral");
+  const stated = !declared ? "" : declared.origins ? ` Declares ${JSON.stringify(declared.origins)}${declared.signed ? " in signed code" : ""}.` : ` Not stated in ${declared.path}.`;
+  const from = declared ? `Read from ${declared.path}${declared.signed ? ", covered by the publisher attestation" : ""}.` : "";
+  if (p.origin === p.callerOrigin) return fact("Same origin", `A stranger's view is not tested.${stated}`, "neutral", `This page shares ${p.origin}. ${from}`.trim());
+  const writes = bridge.actions.filter((a) => a.effect !== "read");
+  if (writes.length) return fact("Writes open to strangers", `${listNames(writes)} ${writes.length === 1 ? "answers" : "answer"} this origin.${stated}`, "bad", `Offered to ${p.callerOrigin}. ${from}`.trim());
+  if (!bridge.actions.length) return fact("Closed to this site", `Offers this origin no action.${stated}`, "good", `Asked from ${p.callerOrigin}. ${from}`.trim());
+  const count = bridge.actions.length;
+  return fact(declared?.origins?.includes("*") ? 'Any site ["*"]' : "Open to this site", `${plural(count, "read")} ${count === 1 ? "answers" : "answer"} this origin.${stated}`, "good", `Offered to ${p.callerOrigin}: ${bridge.actions.map((a) => a.name).join(", ")}. ${from}`.trim());
 }
 
 function attestation(p) {
@@ -78,8 +170,9 @@ const POSTURE = [
   ["transport", "Transport", transport],
   ["cors", "CORS", cors],
   ["peer_policy", "Closed peer policy", peerPolicy],
-  ["bridge", "Bridge read-only scope", bridgeScope],
-  ["attestation", "ECDSA attestation", attestation],
+  ["bridge", "Shared bridge actions", bridgeScope],
+  ["caller_origins", "callerOrigins scope", callerScope],
+  ["attestation", "ECDSA P-256 attestation", attestation],
 ];
 
 /** The name a comparison shows for a passport. */
@@ -96,14 +189,15 @@ const lead = (a, b) => (a > b ? "a" : b > a ? "b" : null);
  *
  * :param a: The first passport.
  * :param b: The second passport.
+ * :param options: {declared: [a's, b's]} from readDeclaredScope.
  * :return: {a, b, leader, scoreDelta, posture, checks, differingChecks, differingPosture,
  *   verdict}. posture and checks are rows of {id, label, a, b, differs, leader}; leader is
- *   "a", "b" or null.
+ *   "a", "b" or null. The bridge row's cells also list the shared actions.
  */
-export function buildComparison(a, b) {
+export function buildComparison(a, b, { declared = [] } = {}) {
   const posture = POSTURE.map(([id, label, read]) => {
-    const left = read(a);
-    const right = read(b);
+    const left = read(a, declared[0]);
+    const right = read(b, declared[1]);
     return { id, label, a: left, b: right, differs: left.summary !== right.summary, leader: lead(RANK[left.tone], RANK[right.tone]) };
   });
   const pick = (p, spec) => {

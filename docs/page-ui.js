@@ -5,7 +5,8 @@ import { CATEGORIES, SNAPSHOT_TIERS, declaresAction, entryView, localPeerBase, p
 import { DIRECTORY_META, FEATURED_META } from "./directory-data.js";
 import { browserBridgeCall } from "./verifier.js";
 import { STEPS, journeySteps } from "./journey.js";
-import { PRESETS, buildComparison, siteName } from "./compare.js";
+import { PRESETS, buildComparison, presetOf, presetPair, presetsFor, readDeclaredScope, siteName } from "./compare.js";
+import { RUNS, benchmarkBridge, formatBytes, formatMs, sharedScale } from "./bridge-bench.js";
 import { PUBLIC_HOME, badgeMarkdown, parseProbeParam, passportFilename, passportReportText, probePermalink, scoreTone } from "./passport-share.js";
 
 export { scoreTone };
@@ -75,6 +76,19 @@ function gauge(passport, size = 76) {
   );
 }
 
+/** A caliper scale from 0 to `end` ms: the calls' range as a bar, the median as a mark. */
+function latencyScale(stats, end) {
+  const x = (ms) => Math.min(100, (ms / end) * 100);
+  const ticks = Array.from({ length: 21 }, (_, i) => svg("line", { class: "tick", x1: i * 5, x2: i * 5, y1: i % 10 === 0 ? 2 : i % 2 === 0 ? 5.5 : 7.5, y2: 10 }));
+  return h("div", { class: "bench-scale", role: "img", "aria-label": `Round trips from ${formatMs(stats.min)} to ${formatMs(stats.max)} ms on a scale of 0 to ${end} ms` },
+    h("span", { class: "mono" }, "0"),
+    svg("svg", { viewBox: "0 0 100 12", preserveAspectRatio: "none", width: "100%", height: 12, "aria-hidden": "true" },
+      svg("line", { class: "tick", x1: 0, x2: 100, y1: 10, y2: 10 }), ...ticks,
+      svg("rect", { class: "range", x: x(stats.min), width: Math.max(0.8, x(stats.max) - x(stats.min)), y: 4.5, height: 4 }),
+      svg("line", { class: "median", x1: x(stats.median), x2: x(stats.median), y1: 0, y2: 12 })),
+    h("span", { class: "mono" }, `${end} ms`));
+}
+
 /** The gauge, the tier and a caption. */
 function scoreBlock(passport, large = false) {
   return h("div", { class: `score ${large ? "large" : ""}` },
@@ -140,17 +154,24 @@ export class BeaconUI {
 
   /**
    * ?probe=<https://...> opens the verifier and probes the site at once: the permalink that
-   * README badges link to. ?tab=<name> and ?select=<id> pick another tab and a directory
-   * entry; ?probe=fieldcraft names the partner that ships with BeaconGrid.
+   * README badges link to. ?compare=<preset id> runs a side-by-side preset. ?tab=<name> and
+   * ?select=<id> pick another tab and a directory entry; ?probe=fieldcraft names the partner
+   * that ships with BeaconGrid.
    */
   static applyDeepLink() {
     const params = new URLSearchParams(location.search);
     const hash = location.hash.replace("#", "");
     const probe = params.get("probe");
-    const tab = params.get("tab") || (["directory", "verifier", "ledger", "playground", "agent"].includes(hash) ? hash : probe !== null ? "verifier" : "directory");
+    const compare = params.get("compare");
+    const tab = params.get("tab") || (["directory", "verifier", "ledger", "playground", "agent"].includes(hash) ? hash : probe !== null || compare !== null ? "verifier" : "directory");
     BeaconUI.selectTab(tab, false);
     const select = params.get("select");
     if (select) BeaconUI.select(select);
+    if (compare !== null) {
+      if (presetPair(compare, localPeerBase(location.href))) BeaconUI.runPreset(compare);
+      else $("#report").replaceChildren(h("p", { class: "diag" }, `Not compared: ?compare= takes ${PRESETS.map((x) => x.id).join(" or ")}.`));
+      return;
+    }
     if (probe === null) return;
     const checked = probe === "fieldcraft" ? { ok: true, url: localPeerBase(location.href) } : parseProbeParam(probe);
     if (!checked.ok) {
@@ -248,6 +269,7 @@ export class BeaconUI {
       BeaconUI.renderList();
     }, 120); };
     $("#dir-query").addEventListener("input", typed);
+    $("#dir-compare").addEventListener("click", () => BeaconUI.runPreset(PRESETS[0].id));
     $("#dir-capability").addEventListener("input", typed);
     $("#dir-callable").addEventListener("change", (event) => { BeaconUI.filters.callable = event.target.checked; BeaconUI.renderList(); });
     $("#dir-source").replaceChildren("Source: ", h("a", { href: DIRECTORY_META.source }, "cognizant-ai-labs/agentic-web · agentic_websites.md"), ` · snapshot read from Node on ${DIRECTORY_META.snapshotAt.slice(0, 16).replace("T", " ")} UTC · Probe live re-checks from your browser.`);
@@ -448,6 +470,8 @@ export class BeaconUI {
     const pinned = BeaconUI.registry.ledger.latestFor(entry.base);
     const pinLine = pinned ? (pinned.payload.kind === "pin" ? `Pinned as receipt #${pinned.payload.seq} at ${short(pinned.payload.manifestSha256, 10)}` : `Pin revoked (#${pinned.payload.seq})`) : "Not pinned in this browser";
     const out = h("pre", { class: "code call-out", hidden: true, tabindex: "0" });
+    const bench = h("div", { class: "bench-slot", hidden: true, "aria-live": "polite" });
+    const target = BeaconUI.benchTarget(p);
     const pinBox = h("div", { class: "pin-status" });
     const controls = h("div", { class: "passport-actions" },
       h("button", { type: "button", id: "insp-probe", on: { click: () => BeaconUI.probeSelected(entry.base) } }, p ? "Probe again" : "Probe live"),
@@ -463,13 +487,27 @@ export class BeaconUI {
           button.disabled = false;
           BeaconUI.noteCall(entry.base, read.name, result.ok);
         } } }, "Test-call bridge"),
-      h("button", { type: "button", class: "secondary", id: "insp-pin", disabled: !p?.ok, title: p?.ok ? "Sign a receipt binding this site to its manifest SHA-256. You confirm first." : "Probe first",
+      h("button", { type: "button", class: "secondary", id: "insp-bench", disabled: !target, title: target ? `Times ${RUNS} sequential calls of the shared read ${target.name} over one hidden frame` : "Probe first: needs an action bridge that shares a read with this origin",
+        on: { click: (event) => BeaconUI.benchmarkInto(event.currentTarget, bench, entry.base, target) } }, "Benchmark bridge (3×)"),
+    );
+    const pinRow = h("div", { class: "pin-row" },
+      h("button", { type: "button", class: "secondary small", id: "insp-pin", disabled: !p?.ok, title: p?.ok ? "Sign a receipt binding this site to its manifest SHA-256. You confirm first." : "Probe first",
         on: { click: () => BeaconUI.pinFlow(entry.base, pinBox) } }, "Pin manifest SHA-256"),
+      p?.ok ? pinBox : null,
+    );
+    const fieldcraft = localPeerBase(location.href);
+    const presets = presetsFor(entry.base, fieldcraft);
+    const foot = !p && !presets.length ? null : h("div", { class: "card-foot" },
+      p ? h("button", { type: "button", class: "link full-report", on: { click: () => { BeaconUI.selectTab("verifier"); BeaconUI.runReport(entry.base); } } }, "Open the full report →") : null,
+      presets.length ? h("span", { class: "card-compare" }, h("span", { class: "muted" }, "Compare:"),
+        presets.map((preset) => h("button", { type: "button", class: "link", "data-compare": preset.id, title: preset.label, "aria-label": preset.label, on: { click: () => BeaconUI.runPreset(preset.id) } }, entry.base === fieldcraft ? preset.name : "Fieldcraft"))) : null,
     );
     if (!p) {
       return [
         h("div", { class: "passport-top" }, gauge(null), h("div", { class: "score-meta" }, h("span", { class: "score-title" }, "Trust passport"), h("span", { class: "muted small" }, "Not probed in this session. Probe live reads its files from your browser and scores 11 checks."))),
         controls,
+        pinRow,
+        foot,
       ];
     }
     pinBox.replaceChildren(h("span", { class: pinned?.payload.kind === "pin" ? "ok-text" : "muted" }, pinLine));
@@ -479,12 +517,59 @@ export class BeaconUI {
         p.ok ? h("dl", { class: "pin-mini" }, h("dt", {}, "Manifest SHA-256"), h("dd", { class: "mono", title: p.manifestSha256 }, short(p.manifestSha256, 12)), h("dt", {}, "Probed"), h("dd", { class: "mono" }, `${p.probedAt.slice(11, 19)} UTC`)) : null,
       ),
       controls,
-      p.ok ? pinBox : null,
+      pinRow,
       out,
+      bench,
       p.ok ? checkList(p, false) : h("p", { class: "diag" }, p.reason),
       p.ok && p.blockers.length ? h("p", { class: "diag" }, p.blockers.join(" ")) : null,
-      h("button", { type: "button", class: "link full-report", on: { click: () => { BeaconUI.selectTab("verifier"); BeaconUI.runReport(entry.base); } } }, "Open the full report →"),
+      foot,
     ];
+  }
+
+  // ---- Bridge benchmark ----
+  /** The read a benchmark times: the first one the bridge shares, with sample arguments. */
+  static benchTarget(p) {
+    const bridge = p?.bridge?.status === "connected" ? p.bridge : null;
+    const read = bridge?.actions.find((a) => a.effect === "read");
+    return read ? { url: bridge.url, name: read.name, args: sampleArgs(read.inputSchema) } : null;
+  }
+
+  /** Time the read, and count it as the ribbon's test call. */
+  static async runBenchmark(base, target) {
+    const result = await benchmarkBridge(target.url, target.name, target.args);
+    BeaconUI.noteCall(base, target.name, result.passed > 0);
+    return result;
+  }
+
+  static async benchmarkInto(button, slot, base, target) {
+    button.disabled = true;
+    button.textContent = "Timing…";
+    slot.hidden = false;
+    slot.replaceChildren(h("p", { class: "small muted" }, `Timing ${RUNS} calls of ${target.name} on ${new URL(target.url).origin}…`));
+    const result = await BeaconUI.runBenchmark(base, target);
+    slot.replaceChildren(BeaconUI.benchReadout(result, sharedScale([result])));
+    button.disabled = false;
+    button.textContent = "Benchmark bridge (3×)";
+  }
+
+  /** min / median / max round trip, the scale, the answer size and the schema parity. */
+  static benchReadout(result, end) {
+    const call = `${result.name}(${JSON.stringify(result.args)})`;
+    const head = h("div", { class: "bench-head" }, h("code", { title: call }, result.name), badge(result.ok ? "ok" : "bad", `${result.passed}/${result.runs} OK`));
+    if (!result.stats) return h("div", { class: "bench" }, head, h("p", { class: "diag" }, result.reason || "No call passed."));
+    const figure = (label, ms) => h("div", { class: `bench-figure ${label}` }, h("dt", {}, label), h("dd", { class: "mono" }, formatMs(ms), h("small", {}, " ms")));
+    const notes = [
+      `${formatBytes(result.bytes)} answer`,
+      result.identical ? `same schema, identical ${result.runs}×` : result.ok ? "same schema, values differ" : null,
+      `frame + handshake ${formatMs(result.connectMs)} ms`,
+    ];
+    return h("div", { class: "bench" },
+      head,
+      h("dl", { class: "bench-figures" }, figure("min", result.stats.min), figure("median", result.stats.median), figure("max", result.stats.max)),
+      latencyScale(result.stats, end),
+      h("p", { class: "bench-note mono" }, notes.filter(Boolean).join(" · ")),
+      result.reason ? h("p", { class: "diag" }, result.reason) : null,
+    );
   }
 
   static async probeSelected(base) {
@@ -641,9 +726,21 @@ export class BeaconUI {
       return block;
     }
     if (!b.actions.length) block.append(h("p", { class: "small muted" }, "Connected; shares no actions with this origin."));
+    const target = BeaconUI.benchTarget(p);
+    const slot = h("div", { class: "bench-slot", hidden: true, "aria-live": "polite" });
+    let targetArgs = null;
+    if (target) {
+      const bench = h("button", { type: "button", class: "secondary small", id: "report-bench", title: `Times ${RUNS} sequential calls of ${target.name}, with the arguments below`, on: { click: () => {
+        let args;
+        try { args = JSON.parse(targetArgs.value || "{}"); } catch { slot.hidden = false; slot.replaceChildren(h("p", { class: "diag" }, "Arguments must be JSON.")); return; }
+        BeaconUI.benchmarkInto(bench, slot, p.base, { ...target, args });
+      } } }, "Benchmark bridge (3×)");
+      block.replaceChildren(h("div", { class: "block-head" }, h("h3", {}, "Action bridge"), bench), slot);
+    }
     for (const action of b.actions) {
       const args = h("textarea", { class: "mono args", rows: "2", spellcheck: "false", "aria-label": `Arguments for ${action.name}` });
       args.value = JSON.stringify(sampleArgs(action.inputSchema));
+      if (action.name === target?.name) targetArgs = args;
       const out = h("pre", { class: "code call-out", hidden: true });
       const call = h("button", { type: "button", class: "small", disabled: action.effect !== "read", title: action.effect === "read" ? "Runs the read on the site's own origin, in a hidden frame" : "Changes open in the site's own window; BeaconGrid never calls them" , on: { click: async () => {
         let parsed;
@@ -843,11 +940,28 @@ export class BeaconUI {
       event.preventDefault();
       BeaconUI.runCompare($("#compare-a").value, $("#compare-b").value);
     });
-    $("#compare-presets").replaceChildren(...PRESETS.map((preset) => h("button", { type: "button", class: "secondary small", "data-compare": preset.id, on: { click: () => {
-      const fieldcraft = localPeerBase(location.href);
-      BeaconUI.openCompare(fieldcraft, preset.url);
-      BeaconUI.runCompare(fieldcraft, preset.url);
-    } } }, `Fieldcraft Optical vs ${preset.name}`)));
+    $("#compare-presets").replaceChildren(...PRESETS.map((preset, i) => h("button", { type: "button", class: `${i ? "secondary " : ""}small`, "data-compare": preset.id, title: `${preset.url} vs ${localPeerBase(location.href)}`, on: { click: () => BeaconUI.runPreset(preset.id) } }, preset.label)));
+  }
+
+  /** One click: load a featured peer and Fieldcraft Optical side by side and probe both. */
+  static runPreset(id) {
+    const pair = presetPair(id, localPeerBase(location.href));
+    if (!pair) return;
+    BeaconUI.selectTab("verifier", false);
+    BeaconUI.openCompare(pair.a, pair.b);
+    BeaconUI.runCompare(pair.a, pair.b);
+    $(`#compare-presets [data-compare="${id}"]`).focus({ preventScroll: true });
+  }
+
+  /**
+   * A preset comparison gets ?compare=<id> in the address bar as its permalink. Any other
+   * comparison drops the last report's or preset's query, which no longer matches the page.
+   */
+  static syncCompareLink(a, b) {
+    const id = presetOf(a, b, localPeerBase(location.href));
+    const params = new URLSearchParams(location.search);
+    if (id) history.replaceState(null, "", `${location.pathname}?compare=${id}#verifier`);
+    else if (params.has("compare") || params.has("probe")) history.replaceState(null, "", `${location.pathname}#verifier`);
   }
 
   static openCompare(a = BeaconUI.reportBase || localPeerBase(location.href), b = "") {
@@ -861,22 +975,25 @@ export class BeaconUI {
 
   static closeCompare() {
     BeaconUI.compareRun++;
-    $("#panel-verifier").classList.remove("comparing");
+    $("#panel-verifier").classList.remove("comparing", "compared");
     $("#compare-form").hidden = true;
     $("#compare-toggle").setAttribute("aria-expanded", "false");
     $("#compare-button").disabled = false;
     $("#compare-button").textContent = "Compare live";
     $("#compare-report").hidden = true;
     $("#report").hidden = false;
+    if (new URLSearchParams(location.search).has("compare")) history.replaceState(null, "", `${location.pathname}#verifier`);
   }
 
   /** Probe both sites live, side by side, and render the differences. */
   static async runCompare(first, second) {
     const run = ++BeaconUI.compareRun;
+    BeaconUI.syncCompareLink(first, second);
     const out = $("#compare-report");
     const button = $("#compare-button");
     $("#report").hidden = true;
     out.hidden = false;
+    $("#panel-verifier").classList.add("compared");
     button.disabled = true;
     button.textContent = "Probing both…";
     out.replaceChildren(h("p", { class: "muted empty sheet" }, `Probing ${first} and ${second} live from your browser…`));
@@ -888,7 +1005,11 @@ export class BeaconUI {
       const failed = results.find((r, i) => !passports[i]);
       if (failed) out.replaceChildren(refuse(failed.reason || "The probe failed."));
       else if (passports[0].base === passports[1].base) out.replaceChildren(refuse("Both addresses are the same site. Choose two different peers."));
-      else out.replaceChildren(BeaconUI.comparisonView(buildComparison(...passports), passports));
+      else {
+        const declared = await Promise.all(passports.map((p) => readDeclaredScope(p)));
+        if (run !== BeaconUI.compareRun) return;
+        out.replaceChildren(BeaconUI.comparisonView(buildComparison(...passports, { declared }), passports));
+      }
     } catch (error) {
       if (run === BeaconUI.compareRun) out.replaceChildren(refuse(`The comparison failed: ${error.message}`));
     } finally {
@@ -897,6 +1018,24 @@ export class BeaconUI {
         button.textContent = "Compare live";
       }
     }
+  }
+
+  /** Time each peer's first shared read, one peer after the other, and draw both on one scale. */
+  static async benchmarkPair(passports, targets, cells, button) {
+    const run = BeaconUI.compareRun;
+    button.disabled = true;
+    button.textContent = "Timing…";
+    const results = [];
+    for (const [i, target] of targets.entries()) {
+      if (!target) continue;
+      cells[i].replaceChildren(h("p", { class: "small muted" }, `Timing ${RUNS} calls of ${target.name}…`));
+      results[i] = await BeaconUI.runBenchmark(passports[i].base, target);
+      if (run !== BeaconUI.compareRun) return;
+      const end = sharedScale(results);
+      results.forEach((result, j) => cells[j].replaceChildren(BeaconUI.benchReadout(result, end)));
+    }
+    button.disabled = false;
+    button.textContent = "Run 3-Call Bridge Benchmark";
   }
 
   /** Two score rings, the verdict, the security posture and the 11-check diff. */
@@ -919,7 +1058,8 @@ export class BeaconUI {
     const posture = h("table", { class: "compare-table posture" }, head("Security posture"),
       h("tbody", {}, cmp.posture.map((row) => h("tr", { class: row.differs ? "differs" : "", "data-fact": row.id },
         h("th", { scope: "row" }, row.label, tag(row)),
-        ["a", "b"].map((key) => h("td", { class: `tone-${row[key].tone}`, title: row[key].full }, h("strong", {}, row[key].summary), h("span", { class: "fact-detail" }, row[key].detail)))))));
+        ["a", "b"].map((key) => h("td", { class: `tone-${row[key].tone}`, title: row[key].full }, h("strong", {}, row[key].summary), h("span", { class: "fact-detail" }, row[key].detail),
+          row[key].actions ? h("span", { class: "action-list" }, row[key].actions.slice(0, 4).map((a) => h("code", {}, a.name)), row[key].actions.length > 4 ? h("span", { class: "muted small" }, `+${row[key].actions.length - 4} more`) : null) : null))))));
     const checks = h("table", { class: "compare-table checks" }, head("11-check diff"),
       h("tbody", {}, cmp.checks.map((row) => h("tr", { class: row.differs ? "differs" : "", "data-check": row.id },
         h("th", { scope: "row", title: row.label }, CARD_LABEL[row.id] || row.label, tag(row)),
@@ -928,6 +1068,10 @@ export class BeaconUI {
             h("span", { class: `mark-dot ${row[key].status}`, "aria-label": row[key].status }, MARK[row[key].status] || "?"),
             h("span", { class: "mono" }, `${row[key].points}/${row.weight}`)),
           row.differs && !IN_POSTURE.has(row.id) ? h("span", { class: "fact-detail" }, row[key].detail) : null))))));
+    const targets = passports.map((p) => BeaconUI.benchTarget(p));
+    const cells = targets.map((target, i) => h("div", { class: "bench-side", "data-bench": i ? "b" : "a" },
+      h("p", { class: "small muted" }, target ? [h("code", {}, target.name), ` · ${RUNS} calls over its hidden bridge frame, not timed yet`] : "No shared read to time.")));
+    const benchButton = h("button", { type: "button", class: "small", id: "compare-bench", disabled: !targets.some(Boolean), on: { click: () => BeaconUI.benchmarkPair(passports, targets, cells, benchButton) } }, "Run 3-Call Bridge Benchmark");
     return h("div", { class: "compare" },
       h("div", { class: "compare-head sheet" },
         peer("a", passports[0]),
@@ -935,8 +1079,10 @@ export class BeaconUI {
           h("span", { class: "vs", "aria-hidden": "true" }, "vs"),
           h("p", {}, cmp.verdict),
           h("span", { class: "mono muted", title: `Probed from ${passports[0].callerOrigin}` }, `Both probed live ${cmp.a.probedAt.slice(11, 19)} UTC`),
+          benchButton,
         ),
         peer("b", passports[1]),
+        h("div", { class: "compare-bench", "aria-live": "polite" }, cells),
       ),
       h("div", { class: "compare-grid" }, h("div", { class: "sheet" }, posture), h("div", { class: "sheet" }, checks)),
     );

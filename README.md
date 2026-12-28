@@ -21,7 +21,17 @@ ready date) change as you toggle rush or quantity, then sign the claim check.
 
 Below BeaconGrid's tabs, a four-step **trust workflow** ribbon (select peer → live 11-check
 probe → test-call bridge → pin signed receipt) shows where the focused peer stands and jumps to
-each step.
+each step. It steps aside while two peers are compared.
+
+## New in v1.5
+
+- **Compare Live Peers in one click:** [PortDesk or HarborQuote against Fieldcraft
+  Optical](#compare-two-live-peers), with the actions each bridge shares and its
+  `callerOrigins` scope side by side.
+- **[3-call bridge benchmark](#bridge-latency-benchmark):** min / median / max round trip,
+  answer size in bytes and schema parity over the peer's hidden bridge frame.
+- **[Download .zip](#playground-templates):** a ready-to-unzip Open Agentic Website scaffold
+  from the `agentify-dom` playground, written by a dependency-free ZIP encoder.
 
 ![BeaconGrid directory with the ecosystem strip and a live Trust Passport for Fieldcraft Optical](docs_dev/screenshot-beacongrid.png)
 
@@ -51,7 +61,16 @@ The Node tests also run all three through the official builder, with 0 errors an
 | Dental Clinic | `get_open_slots` (read), `book_cleaning` (irreversible) | nothing |
 | Export Freight Desk | `quote_freight_rate` (read), `book_shipment` (irreversible) | the rate quote, in a generated `bridge/bridge-actions.js` with `callerOrigins: ["*"]` |
 
-![agentify-dom playground with the Export Freight Desk template and its generated bridge](docs_dev/screenshot-playground.png)
+**Download .zip** saves `<slug>-oaw-scaffold.zip`, such as `corner-bakery-oaw-scaffold.zip`:
+the generated files plus `lib/agentify-dom.js`, which `app.js` imports. That is 7 files for
+Corner Bakery and Dental Clinic, and 8 for the freight desk with its bridge module.
+`index.html` carries your markup unchanged, so the unzipped folder runs from any static
+server. To add the assistant, run `build_network.mjs` on it, copy in the skill's `runtime/`
+and `site.js`, and uncomment that script tag in `index.html`.
+`site/zip-store.js` writes the archive (store mode, IEEE CRC-32, local and central directory
+headers); the tests check it with `unzip -t` and Python's `zipfile`.
+
+![agentify-dom playground with the Export Freight Desk template, its generated bridge and the saved .zip](docs_dev/screenshot-playground.png)
 
 ## Claim check: download and print
 
@@ -103,15 +122,47 @@ When the passport is done, two buttons sit under the score:
 The badge shows the score of the probe you copied it from; anyone who clicks it gets a
 fresh live probe. The logic is in `site/passport-share.js` (no DOM, tested in Node).
 
-## Compare two peers
+## Compare two live peers
 
-In the Verifier, **Fieldcraft Optical vs PortDesk**, **vs HarborQuote** or **Compare with
-another peer** probes two sites live and puts them side by side: both score rings, the
-security posture (transport, CORS, closed peer policy, bridge read-only scope, ECDSA
-attestation) and an 11-check diff with every difference marked. The diff is built in
-`site/compare.js` (no DOM, tested in Node).
+**Compare PortDesk vs Fieldcraft** or **Compare HarborQuote vs Fieldcraft** probes both sites
+live and puts them side by side. The buttons are in the Verifier; the Directory has one above
+its list and links on those sites' passport cards. You get:
 
-![Verifier: Fieldcraft Optical (100/100) and PortDesk (90/100) compared side by side from their public HTTPS origins](docs_dev/screenshot-verifier.png)
+- both score rings and the 11-check diff, with every difference marked;
+- the security posture: transport, CORS, closed peer policy, the actions each bridge shares,
+  `callerOrigins` scope, and the ECDSA P-256 attestation with its key fingerprint.
+
+The **callerOrigins scope** row shows what the bridge offers this page's origin, next to what
+its `bridge-actions.js` declares. BeaconGrid reads that file as text and never runs it;
+"in signed code" means the publisher attestation covers those bytes. A site on BeaconGrid's
+own origin cannot be tested as a stranger, and the row says so. That is the case for
+PortDesk on the hosted site, where both live on `keyrook-labs.github.io`.
+
+The hosted site compares the two public HTTPS origins; in development, Fieldcraft is your
+local copy. `?compare=portdesk` (or `harborquote`) is the permalink:
+<https://keyrook-labs.github.io/beacongrid/?compare=portdesk>. **Compare with another peer**
+takes any two addresses. The model is in `site/compare.js` (no DOM, tested in Node).
+
+![PortDesk and Fieldcraft Optical compared live: both 100/100, the 3-call bridge benchmark, shared actions, callerOrigins scope and the 11-check diff](docs_dev/screenshot-compare.png)
+
+## Bridge latency benchmark
+
+**Benchmark bridge (3×)** sits beside **Test-call bridge** on the passport card, and at the
+top of the Verifier report's Action bridge block. In a comparison, **Run 3-Call Bridge Benchmark** times both
+peers, one after the other. It loads the peer's `action-bridge.html` in one hidden, sandboxed
+frame with the runtime's own client, runs the first shared read three times in sequence and
+reports:
+
+- min, median and max round trip in ms, from send to answer;
+- the answer's size in bytes (UTF-8 JSON);
+- `3/3 OK`: every call answered, none refused, all with the same schema, and whether the
+  three answers were identical;
+- the one-time cost of loading the frame and the handshake, apart from the round trips. A
+  partner's runtime opens a new frame for each call, so it pays that cost every time.
+
+The numbers depend on what the read does. Fieldcraft's service list fetches its own page on
+each call; PortDesk's tariff look-up is pure computation. The logic is in
+`site/bridge-bench.js` (no DOM, tested in Node with a fake bridge client).
 
 ## Run it
 
@@ -121,13 +172,17 @@ Node 22 or newer. From this folder:
 npm install            # esbuild only, to minify agentify-dom (dev dependency)
 npm run build:networks # build agentify-dom, run the official builder on both sites, sign both
 npm run serve          # BeaconGrid http://127.0.0.1:8082 · Fieldcraft http://localhost:8083
-npm test               # 113 node:test tests
+npm test               # 141 node:test tests
 npm run verify         # library check + builder --check on both sites + tests
 ```
 
 The build scripts call the official builder from a checkout of
 [cognizant-ai-labs/agentic-web](https://github.com/cognizant-ai-labs/agentic-web). Point
 `AGENTIC_WEB_REF` at it if it is not at the path in `scripts/paths.mjs`.
+
+For other ports, run `node scripts/serve.mjs --beacongrid-port 18112 --fieldcraft-port 18113`;
+the server then tells BeaconGrid's page where Fieldcraft is. Fieldcraft's local attestation
+names port 8083, so on another port its passport reads Conformant instead of Attested.
 
 The two sites run on different ports and host names (`127.0.0.1` and `localhost`), as
 the skill's "Two linked sites" asks: on one host name the runtime's key cookie would reach
@@ -163,7 +218,9 @@ site/                      BeaconGrid (network: beacongrid)
   shared-reads.js          the two reads the bridge shares: schemas + availability "bridge", callerOrigins ["*"]
   action-specs.js          every action's schema for the page (all local-only)
   passport-share.js        ?probe= validation, README badge, passport JSON report (no DOM)
-  compare.js               side-by-side passport diff: security posture and 11 checks (no DOM)
+  compare.js               side-by-side passport diff, presets, declared callerOrigins (no DOM)
+  bridge-bench.js          the 3-call bridge benchmark and its math (no DOM)
+  zip-store.js             the playground's store-mode ZIP writer (no DOM)
   journey.js               the four-step trust workflow ribbon's state (no DOM)
   site-actions.js          registers the 5 page actions
   bridge/bridge-actions.js the 2 reads shared with every site

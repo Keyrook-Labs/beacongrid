@@ -9,6 +9,9 @@
 // runtime/sandbox-worker.js gets the worker Content-Security-Policy. Nothing is cached and
 // nothing blocks framing, so other sites can load bridge/action-bridge.html.
 //
+// BeaconGrid's page expects Fieldcraft on port 8083. On any other pair of ports the server
+// adds a beacongrid-partner-url meta tag to BeaconGrid's index.html, so the page finds it.
+//
 // Usage: node scripts/serve.mjs [--beacongrid-port 8082] [--fieldcraft-port 8083]
 import { readFile, realpath, stat } from "node:fs/promises";
 import http from "node:http";
@@ -34,9 +37,10 @@ const WORKER_CSP = "default-src 'none'; script-src blob:; connect-src 'none'; wo
  * Create a static server for one folder.
  *
  * :param folder: The site folder.
+ * :param options: {partnerUrl}, named in a meta tag in the folder's index.html.
  * :return: The http.Server (not listening yet).
  */
-export function siteServer(folder) {
+export function siteServer(folder, { partnerUrl = null } = {}) {
   return http.createServer(async (request, response) => {
     const headers = { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
     if (request.method === "OPTIONS") {
@@ -57,7 +61,8 @@ export function siteServer(folder) {
       if ((await stat(file)).isDirectory()) file = path.join(file, "index.html");
       const real = await realpath(file);
       if (real !== root && !real.startsWith(`${root}${path.sep}`)) throw Object.assign(new Error("outside"), { code: "ENOENT" });
-      const body = await readFile(real);
+      let body = await readFile(real);
+      if (partnerUrl && real === path.join(root, "index.html")) body = Buffer.from(body.toString("utf8").replace("</head>", `  <meta name="beacongrid-partner-url" content="${partnerUrl}">\n  </head>`));
       const type = TYPES[path.extname(real).toLowerCase()] || "application/octet-stream";
       if (real.endsWith(`${path.sep}runtime${path.sep}sandbox-worker.js`)) headers["Content-Security-Policy"] = WORKER_CSP;
       response.writeHead(200, { ...headers, "Content-Type": type, "Content-Length": body.length });
@@ -76,8 +81,9 @@ export function siteServer(folder) {
  * :return: {beacongrid, fieldcraft, close()} with the URLs to open.
  */
 export async function startServers({ beacongridPort = 8082, fieldcraftPort = 8083, quiet = false } = {}) {
+  const partnerUrl = beacongridPort === 8082 && fieldcraftPort === 8083 ? null : `http://localhost:${fieldcraftPort}/`;
   const servers = [
-    [siteServer(path.join(ROOT, "site")), beacongridPort],
+    [siteServer(path.join(ROOT, "site"), { partnerUrl }), beacongridPort],
     [siteServer(path.join(ROOT, "demo-shop")), fieldcraftPort],
   ];
   await Promise.all(servers.map(([server, port]) => new Promise((resolve, reject) => {

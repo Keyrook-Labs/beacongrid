@@ -20,6 +20,7 @@ Find, verify and trust agentic websites, and turn any web page into one, with a 
 - BeaconGrid: `https://keyrook-labs.github.io/beacongrid/`
 - Fieldcraft Optical (separate HTTPS origin peer built with `agentify-dom`): `https://fieldcraft-optical.pages.dev/`
 - Live Trust Passport permalink: `https://keyrook-labs.github.io/beacongrid/?probe=https://fieldcraft-optical.pages.dev/`
+- One-click live peer comparison: `https://keyrook-labs.github.io/beacongrid/?compare=portdesk` (or `?compare=harborquote`)
 - Featured peers in the directory: PortDesk `https://keyrook-labs.github.io/portdesk/` and HarborQuote `https://harborquote-peer.pages.dev/`
 - `agentify-dom`: `https://keyrook-labs.github.io/beacongrid/packages/agentify-dom/agentify-dom.js`
 - Source: `https://github.com/Keyrook-Labs/beacongrid`
@@ -66,9 +67,15 @@ run earns nothing.
 
 **Guided trust workflow and side-by-side comparison.** A four-step ribbon (select peer, live
 11-check probe, test-call bridge, pin signed receipt) shows where a peer stands and jumps to
-each step. The Verifier can probe two peers at once and diff their security posture (CORS,
-closed peer policy, bridge read-only scope, ECDSA attestation) and all 11 checks, with
-one-click presets against PortDesk and HarborQuote.
+each step. **Compare PortDesk vs Fieldcraft** (or HarborQuote) probes two live peers at once
+and diffs all 11 checks and their security posture: CORS, closed peer policy, the actions
+each bridge shares, `callerOrigins` scope (what this origin is offered, next to what the
+publisher's signed bridge module declares) and the ECDSA P-256 attestation.
+
+**Bridge latency benchmark.** **Benchmark bridge (3×)** runs three sequential reads over the
+peer's hidden `action-bridge.html` frame and reports min / median / max round trip, the
+answer's size in bytes, and `3/3 OK` when every answer has the same schema. A comparison
+times both peers on one scale.
 
 **Shareable passports.** `?probe=<https://…>` opens the Verifier and probes a site at
 once, so any team can link a live check of its own site:
@@ -93,7 +100,9 @@ signing and verification, and a scaffold generator whose output passes the offic
 `build_network.mjs` with 0 errors and 0 warnings. BeaconGrid has a playground tab for it,
 with three starters (Corner Bakery, Dental Clinic, Export Freight Desk) that run live, pass
 8 in-browser checks and pass the official builder. The freight desk also generates a bridge
-file that shares its rate quote with every site and keeps booking local.
+file that shares its rate quote with every site and keeps booking local. **Download .zip**
+hands you the scaffold with the library in one ready-to-unzip file (7 files, 8 with the
+bridge), written by a dependency-free store-mode ZIP encoder.
 
 **Fieldcraft Optical.** A camera repair bench built with agentify-dom: live quotes, a visual
 bench schedule (drop-off, queue, bench days, ready date, warranty), a claim-check job ticket
@@ -108,7 +117,8 @@ Both sites follow the agentify-website skill exactly: the runtime copied unchang
 networks built with the skill's builder (0 errors, 0 warnings on both), the template's
 grounding and partner rules, a two-agent BeaconGrid network where a clerk alone holds the
 irreversible pin, and BYOK through the runtime (Otari, OpenRouter, OpenAI, Anthropic). The
-registry, prober, ledger and playground generator are DOM-free modules, so 113 `node:test`
+registry, prober, comparison, benchmark, ledger, playground generator and ZIP writer are
+DOM-free modules, so 141 `node:test`
 tests drive the same code the page runs, against the real runtime registry and the real site
 files. Web Crypto does every hash and signature; no third-party script loads.
 
@@ -164,5 +174,5 @@ guards plus a read-only pre-check on every irreversible action; a drop-in
 `signManifestAttestation()` / `verifyManifestAttestation()` so a site can prove who
 published its agent files; and `generateAgenticScaffold()`, which writes the `.hocon`,
 `agent-manifest.json`, `site-actions.js` and `links.json` that pass `build_network.mjs` with
-0 errors and 0 warnings. Try it in BeaconGrid's agentify-dom tab, or see Fieldcraft
-Optical, a full site built with it.
+0 errors and 0 warnings. Try it in BeaconGrid's agentify-dom tab, which also downloads a
+ready-to-run `.zip` of the site, or see Fieldcraft Optical, a full site built with it.
