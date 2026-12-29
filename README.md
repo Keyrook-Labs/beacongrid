@@ -23,6 +23,11 @@ Below BeaconGrid's tabs, a four-step **trust workflow** ribbon (select peer → 
 probe → test-call bridge → pin signed receipt) shows where the focused peer stands and jumps to
 each step. It steps aside while two peers are compared.
 
+## New in v2.3.0 · Open Agentic Web Challenge Wave 14
+
+- **[1-Byte Receipt Tamper Drill](https://keyrook-labs.github.io/beacongrid/?tab=ledger&drill=tamper).** The Trusted Peers Ledger verifies a clean chain, changes one byte in a copy of its latest signed receipt, and shows the ECDSA P-256 and SHA-256 verification results. On a fresh visit it signs a demo receipt entirely in memory.
+- **[Official Cognizant Stage 1 results](CONFORMANCE.md).** BeaconGrid passed all 27 scored checks with zero warnings and failures. The report includes the verbatim headless Chrome transcripts for BeaconGrid and Fieldcraft Optical.
+
 ## New in v2.2
 
 - **One-click deep-linked Prompt-Injection Firewall Drill (`?probe=...&drill=injection`):** Judges can open [the featured Fieldcraft Optical injection drill](https://keyrook-labs.github.io/beacongrid/?probe=https://fieldcraft-optical.pages.dev/&drill=injection) directly in one click — live probing the peer and firing the firewall + agent-gate drill automatically.
@@ -506,6 +511,13 @@ chain by digest; **Verify chain** checks every signature, digest and link; a rev
 is a new receipt. Writes take turns, so two pins made together get their own `seq` and
 chain link, and a second commit with the same `expectedVersion` is refused.
 
+**Simulate 1-Byte Tamper** verifies the original chain and changes the first byte of the latest
+receipt's signed `prevReceiptSha256` when the chain has a predecessor. A single receipt uses
+its `manifestSha256`. The card shows the exact byte change, the failed ECDSA P-256 signature,
+the receipt SHA-256 mismatch, and any broken link. **Restore Clean Chain** dismisses the drill
+and verifies the stored ledger again. The drill also works with an empty ledger by signing a
+demo receipt with a temporary key in memory.
+
 This is trust on first use, the SSH `known_hosts` model. The receipt records the manifest
 digest and, when the attestation passes, the publisher key fingerprint seen at pin time.
 Every later probe is compared with both ([key continuity](#key-continuity-and-the-key-swap-drill)).
@@ -551,8 +563,8 @@ unchanged, because it is deployed on its own host.
   (`agentify-dom` refuses it).
 - Consent before the agent's first contact with another origin (§5): the gate's dialog for
   probes and pins, the runtime's card for the partner call.
-- The official Stage 1 check reports no FAIL and no WARN on the published build. Its page
-  check was run on a loopback copy of `docs/`, where the one warning is for plain HTTP.
+- Both published sites passed the official Cognizant Stage 1 check with zero warnings and
+  failures. [Read the scripted Chrome results](CONFORMANCE.md).
 
 ## Linked site
 
@@ -572,6 +584,7 @@ unchanged, because it is deployed on its own host.
 ## Hosting
 
 ```sh
+npm run build -- --beacongrid-only   # rebuild BeaconGrid and keep both Fieldcraft trees
 npm run build   # the published copy: BeaconGrid on GitHub Pages, Fieldcraft at pages.dev
 # Your own hosting; without PARTNER_URL, Fieldcraft is served from docs/demo-shop/:
 PAGES_URL=https://<you>.github.io/<repo>/ npm run build

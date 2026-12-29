@@ -9,6 +9,7 @@ import { BUILDER, HAS_REF, ROOT, SITES } from "./paths.mjs";
 import { signSite } from "./sign-attestations.mjs";
 
 const check = process.argv.includes("--check");
+const beaconGridOnly = process.argv.includes("--beacongrid-only");
 
 /**
  * Run the official builder on one site.
@@ -31,10 +32,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.error(`The agentic-web reference checkout is missing at ${BUILDER}. Set AGENTIC_WEB_REF.`);
     process.exit(1);
   }
-  const lib = spawnSync(process.execPath, [path.join(ROOT, "scripts", "build-lib.mjs"), ...(check ? ["--check"] : [])], { stdio: "inherit" });
+  const sites = beaconGridOnly ? [SITES[0]] : SITES;
+  const lib = spawnSync(process.execPath, [path.join(ROOT, "scripts", "build-lib.mjs"), ...process.argv.slice(2)], { stdio: "inherit" });
   if (lib.status !== 0) process.exit(1);
   let failed = false;
-  for (const site of SITES) {
+  for (const site of sites) {
     const result = runBuilder(site, { check });
     console.log(`\n== ${path.relative(ROOT, site.dir)}/${site.hocon}\n${result.output.trim()}`);
     if (!result.ok || result.warnings.length) {
@@ -43,6 +45,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     }
   }
   if (failed) process.exit(1);
-  if (!check) for (const site of SITES) await signSite(site);
-  console.log("\nBoth networks built: 0 errors, 0 warnings.");
+  if (!check) for (const site of sites) await signSite(site);
+  console.log(`\n${beaconGridOnly ? "BeaconGrid network" : "Both networks"} built: 0 errors, 0 warnings.`);
 }

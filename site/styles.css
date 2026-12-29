@@ -515,9 +515,22 @@ body[data-tab="verifier"]:has(.verifier.suite-view) .journey { display: none; }
 
 /* Ledger page */
 .ledger-page { display: flex; flex-direction: column; gap: var(--gap); }
-.ledger-head { display: grid; grid-template-columns: minmax(0, 1fr) 380px auto; gap: 20px; align-items: start; padding: 16px 20px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-sheet); }
+.ledger-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 380px); gap: 14px 20px; align-items: start; padding: 16px 20px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-sheet); }
 .ledger-head h2 { font-size: 16px; }
 .ledger-head p { margin: 4px 0 0; max-width: 620px; font-size: 12.5px; }
+.ledger-head > .buttons { grid-column: 1 / -1; padding-top: 12px; border-top: 1px solid var(--line-2); }
+.ledger-drill { padding: 14px 20px; }
+.ledger-drill-head { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
+.ledger-drill h3 { font-size: 15px; }
+.ledger-drill p { margin: 4px 0 0; }
+.ledger-drill p.ledger-drill-verdict { margin-top: 12px; color: var(--crimson); font-weight: 600; }
+.ledger-drill-bytes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 420px; margin: 8px 0 0; }
+.ledger-drill-bytes div { padding: 6px 10px; border: 1px solid var(--line); background: var(--sunk); }
+.ledger-drill-bytes div + div { border-left: 0; background: var(--crimson-bg); }
+.ledger-drill-bytes dt { color: var(--muted); font-size: 11px; }
+.ledger-drill-bytes dd { margin: 2px 0 0; font-size: 14px; font-weight: 600; }
+.ledger-drill-checks { display: grid; gap: 3px; margin: 10px 0 0; padding-left: 16px; }
+.ledger-drill-pass { color: var(--emerald); }
 .ledger-page > .scroll { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-sheet); }
 #ledger-table tr.revoke td { color: var(--muted); }
 .ledger-key-cell > * { margin-right: 6px; }

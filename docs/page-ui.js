@@ -184,7 +184,8 @@ export class BeaconUI {
   /**
    * ?probe=<https://...> opens the verifier and probes the site at once: the permalink that
    * README badges link to. ?compare=<preset id> runs a side-by-side preset. ?suite=3origin
-   * runs the 3-Origin Ecosystem Suite. ?tab=<name> and
+   * runs the 3-Origin Ecosystem Suite. ?tab=ledger&drill=tamper runs the receipt drill.
+   * ?tab=<name> and
    * ?select=<id> pick another tab and a directory entry; ?probe=fieldcraft names the partner
    * that ships with BeaconGrid.
    */
@@ -199,6 +200,10 @@ export class BeaconUI {
     BeaconUI.selectTab(tab, false);
     const select = params.get("select");
     if (select) BeaconUI.select(select);
+    if (tab === "ledger" && drill === "tamper") {
+      BeaconUI.simulateLedgerTamper();
+      return;
+    }
     if (suite !== null) {
       if (suite === SUITE_ID) BeaconUI.runSuite();
       else $("#report").replaceChildren(h("p", { class: "diag" }, `Not run: ?suite= takes ${SUITE_ID}.`));
@@ -1585,6 +1590,7 @@ export class BeaconUI {
   // ---- Ledger ----
   static setupLedger() {
     $("#ledger-verify").addEventListener("click", BeaconUI.verifyLedger);
+    $("#ledger-tamper").addEventListener("click", () => BeaconUI.simulateLedgerTamper({ focus: true }));
     $("#ledger-recheck").addEventListener("click", () => BeaconUI.recheck());
     $("#ledger-export").addEventListener("click", () => {
       const blob = new Blob([JSON.stringify(BeaconUI.registry.ledger.receipts, null, 2)], { type: "application/json" });
@@ -1593,13 +1599,14 @@ export class BeaconUI {
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     });
     BeaconUI.renderLedger();
-    BeaconUI.registry.ledger.fingerprint().then((fp) => {
-      $("#ledger-key").replaceChildren(h("dt", {}, "Ledger key"), h("dd", { class: "mono", title: fp }, short(fp, 23)), h("dt", {}, "Storage"), h("dd", {}, "this browser only (IndexedDB key, localStorage receipts)"), h("dt", {}, "Chain"), h("dd", { id: "ledger-chain" }, "not verified yet"));
-    });
   }
 
   static renderLedger() {
     const ledger = BeaconUI.registry.ledger;
+    const fingerprint = ledger.receipts.at(-1)?.payload.ledgerKeyFingerprint;
+    const key = $("#ledger-fingerprint");
+    key.title = fingerprint || "";
+    key.textContent = short(fingerprint, 23);
     const latest = new Map(ledger.receipts.map((r) => [r.payload.base, r.payload.seq]));
     const rows = [...ledger.receipts].reverse().map((r) => {
       const p = r.payload;
@@ -1653,8 +1660,75 @@ export class BeaconUI {
   }
 
   static async verifyLedger() {
-    const result = await BeaconUI.registry.ledger.verify();
     const cell = $("#ledger-chain");
-    if (cell) cell.replaceChildren(result.receipts.length ? badge(result.ok ? "ok" : "bad", result.ok ? `${result.receipts.length} receipts: signatures, digests and chain verify` : `broken at #${result.receipts.find((r) => !r.ok).seq}`) : "empty");
+    try {
+      const result = await BeaconUI.registry.ledger.verify();
+      const count = result.receipts.length;
+      cell.replaceChildren(count ? badge(result.ok ? "ok" : "bad", result.ok ? `${count} ${count === 1 ? "receipt" : "receipts"} verified` : `Broken at #${result.receipts.find((r) => !r.ok).seq}`) : "Empty");
+      return result;
+    } catch (error) {
+      cell.textContent = `Verification failed: ${error.message}`;
+      return null;
+    }
+  }
+
+  static async simulateLedgerTamper({ focus = false } = {}) {
+    const button = $("#ledger-tamper");
+    const card = $("#ledger-drill");
+    const status = $("#ledger-status");
+    button.disabled = true;
+    status.textContent = "Verifying signed receipts…";
+    try {
+      const { demo, clean, tampered, change } = await BeaconUI.registry.ledger.simulateTamper();
+      const title = h("h3", { id: "ledger-drill-title", tabindex: "-1" }, "1-Byte Receipt Tamper Drill");
+      const source = demo ? "Demo receipt" : `Receipt #${clean.receipts.at(-1).seq}`;
+      const restore = h("button", { type: "button", class: "secondary", id: "ledger-restore", on: { click: BeaconUI.restoreLedger } }, "Restore Clean Chain");
+      card.replaceChildren(h("div", { class: "ledger-drill-head" }, h("div", {}, title,
+        h("p", { class: "muted small" }, `${source} · In-tab drill only — nothing persisted`)), restore));
+      if (!clean.ok) {
+        const broken = clean.receipts.find((r) => !r.ok);
+        card.append(h("p", { class: "ledger-drill-verdict" }, `Baseline verification failed at receipt #${broken.seq}.`));
+      } else {
+        const receipt = tampered.receipts.at(-1);
+        const count = clean.receipts.length;
+        const byte = (value) => `0x${value.charCodeAt(0).toString(16).padStart(2, "0")} (${JSON.stringify(value)})`;
+        const verdict = receipt.signatureOk ? "ECDSA P-256 SIGNATURE VALID" : "TAMPER DETECTED · ECDSA P-256 SIGNATURE INVALID";
+        card.append(
+          h("p", { class: receipt.signatureOk ? "" : "ledger-drill-verdict" }, verdict),
+          h("p", { class: "small" }, h("code", {}, change.field), " · first UTF-8 byte"),
+          h("dl", { class: "ledger-drill-bytes" },
+            h("div", {}, h("dt", {}, "Original byte"), h("dd", {}, h("code", {}, byte(change.original)))),
+            h("div", {}, h("dt", {}, "Tampered byte"), h("dd", {}, h("code", {}, byte(change.changed)))),
+          ),
+          h("ul", { class: "ledger-drill-checks small" },
+            h("li", { class: "ledger-drill-pass" }, `Baseline verified · ${count} signed ${count === 1 ? "receipt" : "receipts"}`),
+            h("li", {}, receipt.digestOk ? "Receipt SHA-256 matches" : "Receipt SHA-256 mismatch"),
+            count > 1 ? h("li", {}, receipt.chainOk ? "SHA-256 link intact" : `SHA-256 chain link broken · receipt #${receipt.seq - 1} → #${receipt.seq}`) : null,
+          ),
+        );
+      }
+      card.hidden = false;
+      status.textContent = "";
+      if (focus) title.focus();
+    } catch (error) {
+      card.hidden = true;
+      status.textContent = `Tamper drill failed: ${error.message}`;
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  static async restoreLedger() {
+    const card = $("#ledger-drill");
+    const button = $("#ledger-tamper");
+    button.disabled = true;
+    card.hidden = true;
+    card.replaceChildren();
+    const result = await BeaconUI.verifyLedger();
+    $("#ledger-status").textContent = result?.ok
+      ? (result.receipts.length ? "Drill cleared. The original chain verifies." : "Drill cleared. The ledger is empty.")
+      : "Drill cleared. Review the chain verification result.";
+    button.disabled = false;
+    button.focus();
   }
 }

@@ -24,6 +24,7 @@ export async function buildLib() {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const check = process.argv.includes("--check");
+  const vendored = process.argv.includes("--beacongrid-only") ? [VENDORED[0]] : VENDORED;
   const text = await buildLib();
   const size = Buffer.byteLength(text);
   if (size >= LIMIT) {
@@ -31,7 +32,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     process.exit(1);
   }
   let stale = false;
-  for (const file of [LIB_DIST, ...VENDORED]) {
+  for (const file of [LIB_DIST, ...vendored]) {
     const current = await readFile(file, "utf8").catch(() => null);
     if (current === text) continue;
     if (check) { console.error(`${path.relative(ROOT, file)} is out of date. Run npm run build:lib.`); stale = true; continue; }

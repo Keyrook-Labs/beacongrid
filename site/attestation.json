@@ -9,7 +9,7 @@
     "http://127.0.0.1:8082",
     "http://localhost:8082"
   ],
-  "issuedAt": "2026-12-29T16:00:50.780Z",
+  "issuedAt": "2026-12-29T22:20:25.138Z",
   "publicKeyJwk": {
     "crv": "P-256",
     "kty": "EC",
@@ -47,5 +47,5 @@
       "sha256": "a564cb3e5b9bbbad7bf18750d2085c19fcd83b53dcaa176f3734108380545f7a"
     }
   ],
-  "signature": "Q9WzD-DpMEBIGChwOLuIJGirSejEM3yIlncFPcvPNw06lYkuvMv6S4_7NT8gQO6SX17vv8JNUkLCs-O713x2kg"
+  "signature": "aIh7KEOr4BVFEZxDXRDKHZDMHzQUJf-VK0GQbf-DAqJERdq4OvYIUM40vS0PwLTwAvcwKL4NFn_qpSzxNsBUzA"
 }

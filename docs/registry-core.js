@@ -231,6 +231,19 @@ export class LedgerKey {
   }
 }
 
+async function signReceipt(fields, pair, receipts) {
+  const jwk = await publicJwk(pair.publicKey);
+  const payload = {
+    type: RECEIPT_TYPE,
+    seq: receipts.length + 1,
+    prevReceiptSha256: receipts.at(-1)?.receiptSha256 ?? null,
+    ledgerKeyFingerprint: await keyFingerprint(jwk),
+    ledgerPublicKeyJwk: jwk,
+    ...fields,
+  };
+  return { payload, receiptSha256: await sha256Hex(canonicalJson(payload)), signature: await signPayload(payload, pair.privateKey) };
+}
+
 /**
  * The append-only Trusted Peers Ledger. Each receipt is signed and names the SHA-256 of the
  * receipt before it, so removing or editing one breaks the chain.
@@ -299,28 +312,55 @@ export class TrustLedger {
 
   /** One queued write. Call append(). */
   async write(fields) {
-    const pair = await this.key.pair();
-    const jwk = await publicJwk(pair.publicKey);
-    const prev = this.receipts[this.receipts.length - 1];
-    const payload = { type: RECEIPT_TYPE, seq: this.receipts.length + 1, prevReceiptSha256: prev ? prev.receiptSha256 : null, ledgerKeyFingerprint: await keyFingerprint(jwk), ledgerPublicKeyJwk: jwk, ...fields };
-    const receipt = { payload, receiptSha256: await sha256Hex(canonicalJson(payload)), signature: await signPayload(payload, pair.privateKey) };
+    const receipt = await signReceipt(fields, await this.key.pair(), this.receipts);
     this.receipts.push(receipt);
     this.store.save(this.receipts);
     return receipt;
   }
 
-  /** Check every signature, digest and chain link. */
-  async verify() {
+  /** Check every signature, stored digest and link to the previous payload's computed digest. */
+  async verify(receipts = this.sync()) {
     const results = [];
     let prev = null;
-    for (const receipt of this.receipts) {
-      const digestOk = (await sha256Hex(canonicalJson(receipt.payload))) === receipt.receiptSha256;
+    for (const receipt of [...receipts]) {
+      const digest = await sha256Hex(canonicalJson(receipt.payload));
+      const digestOk = digest === receipt.receiptSha256;
       const signatureOk = await verifyPayload(receipt.payload, receipt.signature, receipt.payload.ledgerPublicKeyJwk);
       const chainOk = receipt.payload.prevReceiptSha256 === prev;
       results.push({ seq: receipt.payload.seq, base: receipt.payload.base, ok: digestOk && signatureOk && chainOk, digestOk, signatureOk, chainOk });
-      prev = receipt.receiptSha256;
+      prev = digest;
     }
     return { ok: results.every((r) => r.ok), receipts: results };
+  }
+
+  /** Verify a snapshot, then change one ASCII byte of its newest signed payload. */
+  async simulateTamper() {
+    const copy = structuredClone(this.sync());
+    const demo = copy.length === 0;
+    if (demo) {
+      const base = "https://receipt-drill.example/";
+      const fields = {
+        kind: "pin", base, origin: new URL(base).origin, networkName: "Receipt drill",
+        manifestSha256: await sha256Hex(canonicalJson({ networks: [], demo: true })),
+        at: new Date().toISOString(),
+      };
+      copy.push(await signReceipt(fields, await generateSigningKeys(false), copy));
+    }
+
+    const clean = await this.verify(copy);
+    if (!clean.ok) return { demo, clean };
+
+    const { payload } = copy.at(-1);
+    // Editing the newest receipt's incoming link demonstrates a link break without a successor.
+    const field = copy.length > 1 ? "prevReceiptSha256"
+      : /^[0-9a-f]{64}$/i.test(payload.manifestSha256) ? "manifestSha256" : "base";
+    const value = payload[field];
+    const original = value[0];
+    const changed = field === "base" ? (original === "h" ? "i" : "h") : (original === "0" ? "1" : "0");
+    payload[field] = changed + value.slice(1);
+
+    const tampered = await this.verify(copy);
+    return { demo, clean, tampered, change: { field, original, changed } };
   }
 }
 

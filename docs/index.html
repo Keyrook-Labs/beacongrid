@@ -118,9 +118,20 @@
             <h2>Trusted peers ledger</h2>
             <p class="muted">Each pin is an ECDSA P-256 receipt signed by a key that lives only in this browser, binding a site to its manifest SHA-256 and publisher key. Every later probe is checked against both (trust on first use). Receipts chain by digest; a revocation is a new receipt.</p>
           </div>
-          <dl class="kv compact" id="ledger-key"></dl>
-          <div class="buttons"><button type="button" id="ledger-recheck">Re-check pinned keys</button><button type="button" class="secondary" id="ledger-verify">Verify chain</button><button type="button" class="secondary" id="ledger-export">Export JSON</button><span class="small muted" id="ledger-status" role="status"></span></div>
+          <dl class="kv compact" id="ledger-key">
+            <dt>Latest receipt key</dt><dd id="ledger-fingerprint" class="mono">—</dd>
+            <dt>Storage</dt><dd>This browser only</dd>
+            <dt>Chain</dt><dd id="ledger-chain">Not verified yet</dd>
+          </dl>
+          <div class="buttons">
+            <button type="button" id="ledger-recheck">Re-check pinned keys</button>
+            <button type="button" class="secondary" id="ledger-verify">Verify chain</button>
+            <button type="button" class="secondary" id="ledger-export">Export JSON</button>
+            <button type="button" class="secondary" id="ledger-tamper" aria-controls="ledger-drill">Simulate 1-Byte Tamper</button>
+            <span class="small muted" id="ledger-status" role="status"></span>
+          </div>
         </div>
+        <section class="sheet ledger-drill" id="ledger-drill" aria-labelledby="ledger-drill-title" hidden></section>
         <div class="scroll">
           <table class="ledger" id="ledger-table">
             <thead><tr><th scope="col" class="num">#</th><th scope="col">Kind</th><th scope="col">Site</th><th scope="col">Manifest SHA-256</th><th scope="col">Publisher key</th><th scope="col" class="num">Score</th><th scope="col">Signed</th><th scope="col">Receipt</th><th scope="col"><span class="visually-hidden">Revoke</span></th></tr></thead>
