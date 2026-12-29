@@ -20,6 +20,7 @@ Find, verify and trust agentic websites, and turn any web page into one, with a 
 - BeaconGrid: `https://keyrook-labs.github.io/beacongrid/`
 - Fieldcraft Optical (separate HTTPS origin peer built with `agentify-dom`): `https://fieldcraft-optical.pages.dev/`
 - Live Trust Passport permalink: `https://keyrook-labs.github.io/beacongrid/?probe=https://fieldcraft-optical.pages.dev/`
+- Catch a key swap in three clicks: open that permalink, **Pin with signed receipt…** → **Sign and pin**, then **Simulate Key-Swap Attack**
 - One-click 3-Origin Ecosystem Suite (probe, live bridge call and scorecard for all three origins): `https://keyrook-labs.github.io/beacongrid/?suite=3origin`
 - One-click live 3-origin peer comparison: `https://keyrook-labs.github.io/beacongrid/?compare=harborquote` (3 distinct HTTPS origins: `github.io`, `harborquote-peer.pages.dev`, `fieldcraft-optical.pages.dev`) or `?compare=portdesk`
 - Featured peers in the directory: PortDesk `https://keyrook-labs.github.io/portdesk/` and HarborQuote `https://harborquote-peer.pages.dev/`
@@ -38,6 +39,7 @@ Find, verify and trust agentic websites, and turn any web page into one, with a 
 
 Upload these 1280×800 screenshots.
 
+- [Key-swap attack caught: the rogue key scores 100/100 and the ledger refuses it](screenshot-tofu.png)
 - [3-Origin Suite, hosted: three origins verified, with wire traces](screenshot-suite.png)
 - [Directory, Trust Passport and Live Wire Trace](screenshot-beacongrid.png)
 - [agentify-dom playground: Run Generated Action refusing a stale total](screenshot-playground.png)
@@ -60,7 +62,18 @@ directory, a trust component, and a reusable library.
 
 ### What it does
 
-**New in v1.8: Run Generated Action.** In the agentify-dom playground, a judge can pick a template or edit the page HTML, choose any action read from it (`read`, `write` or `irreversible`; bridge or local), see its generated JSON Schema, edit the JSON arguments and run it. **Test Invalid / Refusal** fills arguments that trip the library's real schema, version or total guard, and **Run Action** prints the refusal agentify-dom returns.
+**Catch a hijacked publisher key (new in v2.0).** A site that signs its own agent files can
+be re-signed by whoever takes over its host, and the new signature verifies. BeaconGrid
+remembers: a pin records the publisher key, and every later probe compares both the manifest
+SHA-256 and the key. The passport then reads **Pinned · Key & Manifest Match**, **Manifest
+Updated · Same Publisher Key**, or, in crimson, **PUBLISHER KEY CHANGED · POSSIBLE HIJACK**
+with the pinned and live fingerprints side by side. A changed key cannot be re-pinned until the
+visitor acknowledges it on the page; the agent has no way to do that. **Simulate Key-Swap
+Attack** proves it in one click: a fresh ECDSA P-256 key signs the same files in your tab,
+self-attestation accepts them at 100/100, and the ledger answers **KEY MISMATCH CAUGHT**.
+**Restore Real Key** ends the drill.
+
+**Run Generated Action.** In the agentify-dom playground, a judge can pick a template or edit the page HTML, choose any action read from it (`read`, `write` or `irreversible`; bridge or local), see its generated JSON Schema, edit the JSON arguments and run it. **Test Invalid / Refusal** fills arguments that trip the library's real schema, version or total guard, and **Run Action** prints the refusal agentify-dom returns.
 
 **Directory.** All 358 sites in the official `agentic_websites.md`, plus our three live
 peers (Fieldcraft Optical, and PortDesk and HarborQuote as featured peers, probed from
@@ -85,7 +98,7 @@ publisher signs with its own key, and no certificate authority vouches for it. A
 **Attested** only when the attestation names the probed origin and covers its manifest and
 network file. It shows the files are unchanged since that key signed them, not who holds the
 key. For that, BeaconGrid relies on trust on first use: the Trusted Peers Ledger pins the key
-fingerprint the visitor saw.
+fingerprint the visitor saw and checks every later probe against it.
 
 **Guided trust workflow and side-by-side comparison.** A four-step ribbon (select peer, live
 11-check probe, test-call bridge, pin signed receipt) shows where a peer stands and jumps to
@@ -94,7 +107,7 @@ and diffs all 11 checks and their security posture: CORS, closed peer policy, th
 each bridge shares, `callerOrigins` scope (what this origin is offered, next to what the
 publisher's signed bridge module declares) and the ECDSA P-256 attestation.
 
-**Bridge latency benchmark & compliance audit export.** **Benchmark bridge (3×)** runs three sequential reads over the peer's hidden `action-bridge.html` frame and reports min / median / max round trip, the answer's size in bytes, and `3/3 OK` when every answer has the same schema. A comparison times both peers on one scale. **Export Audit (.md)** and **Export Audit (.json)** download a deterministic, credential-redacted compliance report containing the SHA-256 manifest pin, ECDSA P-256 publisher fingerprint, 11-check breakdown, `callerOrigins` scope, and benchmark numbers.
+**Bridge latency benchmark & compliance audit export.** **Benchmark bridge (3×)** runs three sequential reads over the peer's hidden `action-bridge.html` frame and reports min / median / max round trip, the answer's size in bytes, and `3/3 OK` when every answer has the same schema. A comparison times both peers on one scale. **Export Audit (.md)** and **Export Audit (.json)** download a deterministic, credential-redacted compliance report containing the SHA-256 manifest pin, ECDSA P-256 publisher fingerprint, key-continuity verdict against the pin, 11-check breakdown, `callerOrigins` scope, and benchmark numbers.
 
 **Live Wire Trace.** Every bridge call the page makes shows its `postMessage` session: caller origin → target origin (the browser's own `event.origin`), `action`, `params`, `roundTripMs`, `status` and the request and response frames. It taps the runtime's unchanged bridge client. Credentials, `sly_data` and secret-named fields are redacted before anything is stored or shown.
 
@@ -112,9 +125,11 @@ attestation status, score as `X/100` and all 11 checks.
 **Trusted Peers Ledger.** Pinning re-runs the check live, refuses a stale version or a
 manifest that changed since the preview, and signs a receipt that binds the site to its
 manifest SHA-256 with a non-extractable key kept in the browser. The receipt also records the
-publisher key fingerprint when the attestation passes (trust on first use; a later key change
-is not yet flagged). Receipts chain by digest and are written one at a time; revocation
-appends a new receipt.
+publisher key fingerprint when the attestation passes. Every later probe is checked against
+both, and **Re-check pinned keys** probes all pins at once. Removing `attestation.json` does
+not get around it: a pinned key that is no longer proven is also a blocker. Trust on first
+use protects from the second visit on, so the first pin trusts the key it sees. Receipts chain
+by digest and are written one at a time; revocation appends a new receipt.
 
 **agentify-dom.** A 14,914-byte, zero-dependency ES module. Add `data-oaw-action`,
 `data-oaw-effect`, `data-oaw-param` and `data-oaw-state` to a page, or pass JS specs, and
@@ -144,8 +159,8 @@ Both sites follow the agentify-website skill exactly: the runtime copied unchang
 networks built with the skill's builder (0 errors, 0 warnings on both), the template's
 grounding and partner rules, a two-agent BeaconGrid network where a clerk alone holds the
 irreversible pin, and BYOK through the runtime (Otari, OpenRouter, OpenAI, Anthropic). The
-registry, prober, comparison, benchmark, wire trace, 3-origin suite, ledger, playground
-generator, action runner and ZIP writer are DOM-free modules, so 193 `node:test` tests drive
+registry, prober, comparison, benchmark, wire trace, 3-origin suite, ledger, key continuity,
+playground generator, action runner and ZIP writer are DOM-free modules, so 205 `node:test` tests drive
 the same code the page runs, against the real runtime registry, the runtime's own bridge
 client and the real site files. Web Crypto does every hash and signature; no third-party
 script loads.
@@ -161,7 +176,8 @@ does not know, what it would share.
 
 A generated scaffold passes the official builder with zero warnings. Fieldcraft Optical
 scores 100/100 Attested live across two separate HTTPS origins (`github.io` probing
-`pages.dev`), and a one-byte change to its manifest drops it to Tampered. The 3-Origin Suite
+`pages.dev`), and a one-byte change to its manifest drops it to Tampered. The same site
+re-signed with a rogue key still scores 100/100, and BeaconGrid's pin catches it. The 3-Origin Suite
 checks three publisher signatures and three live cross-window reads in one click. The library
 refuses to share a write with `*`. BeaconGrid's two shared reads declare
 `availability: "bridge"` and `callerOrigins: ["*"]` in their own source, so a static
@@ -170,8 +186,9 @@ callerOrigins audit sees exactly what the bridge registers.
 ### What we learned
 
 Trust on the open agentic web is mostly about published files and what a bridge shares
-with strangers, both of which a browser can check on its own. Whether an agent behaves
-well is a different question, and the tool should say so.
+with strangers, both of which a browser can check on its own. A signature alone accepts
+whatever key signs today, so trust also needs memory: the pin is what turns a signature into
+continuity. Whether an agent behaves well is a different question, and the tool should say so.
 
 ### What's next for BeaconGrid
 

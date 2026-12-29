@@ -12,13 +12,14 @@ export const STEPS = Object.freeze([
 /**
  * Where one peer stands on the journey, from what this session and ledger know about it.
  *
- * :param facts: {listed, name, passport, call, receipt}: the directory's size, the peer's
- *   name, its passport from this session's probe, the last bridge test call
- *   ({name, ok}) and the ledger's latest receipt payload for it.
+ * :param facts: {listed, name, passport, call, receipt, continuity}: the directory's size,
+ *   the peer's name, its passport from this session's probe, the last bridge test call
+ *   ({name, ok}), the ledger's latest receipt payload for it and the pin's keyContinuity.
  * :return: The four steps with {id, n, title, status, note}. status is done, current,
- *   todo, failed (the probe could not read the site) or skipped (nothing to call).
+ *   todo, failed (the probe could not read the site, or the pinned key no longer holds)
+ *   or skipped (nothing to call).
  */
-export function journeySteps({ listed, name, passport, call, receipt } = {}) {
+export function journeySteps({ listed, name, passport, call, receipt, continuity } = {}) {
   const bridge = passport?.bridge?.status === "connected" ? passport.bridge : null;
   const reads = bridge ? bridge.actions.filter((a) => a.effect === "read").length : 0;
   const state = {
@@ -29,8 +30,9 @@ export function journeySteps({ listed, name, passport, call, receipt } = {}) {
     call: call?.ok ? ["done", `${call.name} answered`]
       : passport?.ok && !reads ? ["skipped", "No shared read to call"]
         : ["todo", reads ? `${reads} shared read${reads === 1 ? "" : "s"} ready` : "Needs a probe"],
-    pin: receipt?.kind === "pin" ? ["done", `Receipt #${receipt.seq} in your ledger`]
-      : ["todo", receipt?.kind === "revoke" ? "Pin revoked" : "Not pinned"],
+    pin: receipt?.kind !== "pin" ? ["todo", receipt?.kind === "revoke" ? "Pin revoked" : "Not pinned"]
+      : continuity?.blocks ? ["failed", continuity.status === "key-changed" ? "Publisher key changed" : "Pinned key not proven"]
+        : ["done", `Receipt #${receipt.seq} in your ledger`],
   };
   // The first step still to do is the current one; a failed probe holds the journey there.
   let held = false;

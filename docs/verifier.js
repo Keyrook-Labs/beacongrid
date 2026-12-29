@@ -9,9 +9,10 @@
 // The attestation is origin-bound publisher self-attestation: a site signs its own files with
 // its own key and names the origins it serves them from. No certificate authority vouches for
 // the key, so a pass means "unchanged since this key signed them, for this origin". It does
-// not say who holds the key. Trust on first use: a pin records the key's fingerprint in the
-// visitor's Trusted Peers Ledger. Later probes do not yet compare it.
-import { sha256Hex, verifyManifestAttestation } from "./lib/agentify-dom.js";
+// not say who holds the key. Trust on first use covers that gap from the second visit on: a
+// pin records the key's fingerprint in the visitor's Trusted Peers Ledger, and
+// registry-core.js's keyContinuity() compares every later probe with it.
+import { generateSigningKeys, sha256Hex, signManifestAttestation, verifyManifestAttestation } from "./lib/agentify-dom.js";
 
 /** The Trust Passport checks. Weights add up to 100. */
 export const CHECKS = Object.freeze([
@@ -354,6 +355,58 @@ export async function probeSite(input, { fetch: fetchImpl = globalThis.fetch, br
   passport.tierLabel = TIERS[passport.tier];
   passport.ok = true;
   return passport;
+}
+
+/**
+ * The publisher keys behind a passport, as fingerprints or null.
+ *
+ * :return: {signer, proven}. signer is the key whose signature on attestation.json verifies.
+ *   proven is that key only when the attestation check passes, so it signs this manifest and
+ *   network file for this origin.
+ */
+export function publisherKey(passport) {
+  const attestation = passport?.attestation;
+  const signer = attestation?.signatureValid ? attestation.keyFingerprint : null;
+  const passes = passport?.checks?.some((c) => c.id === "attestation" && c.status === "pass");
+  return { signer, proven: passes ? signer : null };
+}
+
+/**
+ * The key-swap drill: what a hijacked host could publish. The signed files stay byte for
+ * byte the same, a freshly generated ECDSA P-256 key signs them in place of
+ * attestation.json for the same publisher name and origins, and probeSite scores that copy
+ * as it would any site. The rogue attestation exists only in this function's fetch: no file
+ * or server changes, and the private key is discarded.
+ *
+ * :param passport: A passport whose attestation check passes.
+ * :param options: {fetch, now}, as for probeSite.
+ * :return: {ok: true, passport: the copy's passport, realKeyFingerprint,
+ *   rogueKeyFingerprint} or {ok: false, reason}.
+ */
+export async function simulateKeySwap(passport, { fetch: fetchImpl = globalThis.fetch, now = () => new Date() } = {}) {
+  const { proven } = publisherKey(passport);
+  if (!proven) return { ok: false, reason: "The drill needs a site whose publisher attestation passes." };
+  const { base, attestation } = passport;
+  const copies = new Map();
+  const files = {};
+  for (const { path } of attestation.subjects) {
+    const url = new URL(path, base).href;
+    const file = await fetchPublic(url, fetchImpl);
+    if (!file.ok) return { ok: false, reason: `Could not copy ${path}: ${file.error}` };
+    copies.set(url, file);
+    files[path] = file.bytes;
+  }
+  const keys = await generateSigningKeys();
+  const rogue = await signManifestAttestation({ files, ...keys, publisher: attestation.publisher, origins: attestation.origins, issuedAt: now().toISOString() });
+  copies.set(new URL("attestation.json", base).href, { bytes: new TextEncoder().encode(JSON.stringify(rogue)), cors: "*" });
+  const replay = async (url, init) => {
+    const copy = copies.get(url);
+    if (!copy) return fetchImpl(url, init);
+    return new Response(copy.bytes, { status: 200, headers: copy.cors === null ? {} : { "access-control-allow-origin": copy.cors } });
+  };
+  // The bridge serves the same files either way, so its answer is reused.
+  const forged = await probeSite(base, { fetch: replay, bridgeProbe: async () => passport.bridge, callerOrigin: passport.callerOrigin, now });
+  return { ok: true, passport: forged, realKeyFingerprint: proven, rogueKeyFingerprint: rogue.keyFingerprint };
 }
 
 /**

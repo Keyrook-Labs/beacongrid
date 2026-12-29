@@ -10,7 +10,7 @@ working system:
 | Prompt | What BeaconGrid ships |
 | --- | --- |
 | A directory or discovery agent that lets agents find each other | A directory of all 358 sites in the official [`agentic_websites.md`](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/agentic_websites.md) plus our live peers (Fieldcraft Optical, PortDesk, HarborQuote), searchable by words, declared action, category and "bridge declared", and **itself callable by other agentic sites** through its action bridge (`search_agent_directory`, `get_registry_state`, `callerOrigins: ["*"]`) |
-| A trust or identity component that lets agents verify who they're talking to | A browser-side prober that reads a site's public agent files, asks its action bridge what it shares, verifies an **ECDSA P-256 publisher attestation**, and scores a transparent **Trust Passport (0–100)** with a SHA-256 manifest pin; plus a signed, append-only **Trusted Peers Ledger** |
+| A trust or identity component that lets agents verify who they're talking to | A browser-side prober that reads a site's public agent files, asks its action bridge what it shares, verifies an **ECDSA P-256 publisher attestation**, and scores a transparent **Trust Passport (0–100)** with a SHA-256 manifest pin; plus a signed, append-only **Trusted Peers Ledger** that [catches a changed publisher key](#key-continuity-and-the-key-swap-drill) on every later probe |
 | A reusable JavaScript library that turns any web page into an agent | [`packages/agentify-dom`](packages/agentify-dom/): 14,914 bytes, zero dependencies. `data-oaw-*` attributes or JS specs become runtime actions with schema, refusals, version and total guards, attestation signing and a scaffold that passes the official `build_network.mjs` with 0 errors and 0 warnings |
 
 The second site, **Fieldcraft Optical** (`demo-shop/`), is a camera repair bench built
@@ -23,18 +23,60 @@ Below BeaconGrid's tabs, a four-step **trust workflow** ribbon (select peer → 
 probe → test-call bridge → pin signed receipt) shows where the focused peer stands and jumps to
 each step. It steps aside while two peers are compared.
 
-## New in v1.9
+## New in v2.0
 
-- **Stricter [attestations](#publisher-attestations):** one that covers no files, skips the manifest or network file, or names no origin is never **Attested**.
-- **One change at a time:** two calls made together run an irreversible action once, both in agentify-dom and in the Trusted Peers Ledger.
-- **Plain labels:** snapshot counts say **Bridge declared**. Only a live probe or the 3-Origin Suite says a bridge answered.
+- **[Key continuity](#key-continuity-and-the-key-swap-drill), trust on first use:** every probe of a pinned site compares both its manifest SHA-256 and its publisher key with the pin. Another key is a crimson **PUBLISHER KEY CHANGED · POSSIBLE HIJACK** blocker.
+- **Simulate Key-Swap Attack:** one click re-signs a site's files with a rogue key, in your tab only. Self-attestation accepts it and your ledger catches it.
+- **No silent re-pin:** only you can accept a new key, after seeing both. The agent cannot.
+- **Audit export:** **Export Audit (.md / .json)** carries the verdict and both keys.
+- **From v1.9:** stricter [attestations](#publisher-attestations), one irreversible action at a time, and snapshot counts that say **Bridge declared**.
 - **From v1.8:** [Run Generated Action](#run-generated-action) and the [3-Origin Suite proof](#3-origin-ecosystem-suite).
 - **From v1.7:** the [Live Wire Trace](#live-wire-trace), **Verify 3-Origin Suite** (`?suite=3origin`) with **Export Suite Audit (.md)**, **Export Audit (.md / .json)** on the passport card, and rebuilds that keep Fieldcraft Optical's attestation byte for byte.
 - **From v1.6 and v1.5:** hosted `partner-config.js` parity, the Trust Audit export, [Compare Live Peers](#compare-two-live-peers), the [3-call bridge benchmark](#bridge-latency-benchmark) and [Download .zip](#playground-templates).
 
-![BeaconGrid directory: the ecosystem strip with Verify 3-Origin Suite, and Fieldcraft Optical's live Trust Passport with Export Audit, the 3-call benchmark and the Live Wire Trace to fieldcraft-optical.pages.dev](docs_dev/screenshot-beacongrid.png)
+![The key-swap drill on Fieldcraft Optical's Trust Passport: a rogue key signs the same files and still scores 100/100, and the panel reads KEY MISMATCH CAUGHT with the pinned and rogue fingerprints side by side](docs_dev/screenshot-tofu.png)
+
+![BeaconGrid directory: the ecosystem strip with Verify 3-Origin Suite, and Fieldcraft Optical's pinned Trust Passport reading Pinned · Key & Manifest Match, with Simulate Key-Swap Attack, the 3-call benchmark and the Live Wire Trace](docs_dev/screenshot-beacongrid.png)
 
 ![Fieldcraft Optical, built with agentify-dom](docs_dev/screenshot-fieldcraft.png)
+
+## Key continuity and the key-swap drill
+
+A site that signs its own files can be re-signed by whoever takes over its host, and the new
+signature verifies. BeaconGrid closes that gap the way SSH's `known_hosts` does: a pin records
+the publisher key, and every later probe of the site is checked against it.
+
+| Verdict | When | Pinning again |
+| --- | --- | --- |
+| **Pinned · Key & Manifest Match** (emerald) | The pinned key still signs the pinned manifest | Nothing to do |
+| **Manifest Updated · Same Publisher Key** (amber) | The manifest changed, and the pinned key signed the new one | The usual confirmation |
+| **PUBLISHER KEY CHANGED · POSSIBLE HIJACK** (crimson) | Another key signs the site | Refused until you acknowledge the new key |
+| **PINNED KEY NOT PROVEN · POSSIBLE HIJACK** (crimson) | `attestation.json` is gone, fails, or no longer covers this manifest and origin | Refused until you acknowledge it. A tampered site stays refused |
+
+A pin made while a site had no passing attestation says **No Key Pinned**, and pinning again
+records the key once there is one.
+
+The verdict shows on the Trust Passport (directory card and full report, with the pinned and
+live keys side by side when they differ), on the **Trusted peers** tab (**Re-check pinned
+keys** probes every pin), in comparisons and the 3-Origin Suite, in `probe_agent_site` results
+and in **Export Audit (.md / .json)**. A crimson verdict also fails the pin step of the trust
+workflow ribbon.
+
+**Simulate Key-Swap Attack**, on an attested passport, plays the hijack without touching
+anything. A freshly generated ECDSA P-256 key signs the same files in place of
+`attestation.json`, only in your tab, and the same prober scores that copy. The signature
+verifies, every file matches and the score stays where it was, so self-attestation alone
+accepts it. A pinned site's ledger answers **KEY MISMATCH CAUGHT · Pinned sha256:… ≠ Rogue
+sha256:…**, and **Restore Real Key** ends the drill. Without a pin, the drill says that a
+first visit would trust the rogue key.
+
+Only the visitor can accept a new key. The page's pin button shows both keys and keeps
+**Trust the change and pin** disabled until you tick that the publisher confirmed it. The
+Discovery agent's pin actions have no argument for this, and the runtime rejects one. A
+revoked pin is forgotten: the next pin is a first use again.
+
+Trust on first use protects from the second visit on, in one browser profile. The first pin
+trusts whatever key it sees, and a key stolen from the publisher passes.
 
 ## Ecosystem strip and live audit
 
@@ -231,7 +273,10 @@ local copy. `?compare=portdesk` (or `harborquote`) is the permalink:
 <https://keyrook-labs.github.io/beacongrid/?compare=portdesk>. **Compare with another peer**
 takes any two addresses. The model is in `site/compare.js` (no DOM, tested in Node).
 
-![PortDesk and Fieldcraft Optical compared live: both 100/100, the 3-call bridge benchmark, shared actions, callerOrigins scope and the 11-check diff](docs_dev/screenshot-compare.png)
+![HarborQuote and Fieldcraft Optical compared live: both 100/100, Fieldcraft marked Pinned · Key & Manifest Match, the 3-call bridge benchmark, shared actions and the 11-check diff](docs_dev/screenshot-compare.png)
+
+The directory, key-swap and comparison screenshots are from headless Chrome on this build's
+`docs/`, served at the hosted address, against the live Fieldcraft Optical and HarborQuote.
 
 ## Bridge latency benchmark
 
@@ -260,7 +305,7 @@ Node 22 or newer. From this folder:
 npm install            # esbuild only, to minify agentify-dom (dev dependency)
 npm run build:networks # build agentify-dom, run the official builder on both sites, sign both
 npm run serve          # BeaconGrid http://127.0.0.1:8082 · Fieldcraft http://localhost:8083
-npm test               # 193 node:test tests
+npm test               # 205 node:test tests
 npm run verify         # library check + builder --check on both sites + tests
 ```
 
@@ -300,8 +345,8 @@ site/                      BeaconGrid (network: beacongrid)
   index.html, styles.css   the page
   app.js                   the page object App.page
   page-ui.js               directory, verifier report, ledger UI (textContent only)
-  registry-core.js         directory search, probes, pins, the signed ledger (no DOM)
-  verifier.js              the live prober and Trust Passport scorer (no DOM)
+  registry-core.js         directory search, probes, pins, the signed ledger, key continuity (no DOM)
+  verifier.js              the live prober, Trust Passport scorer and key-swap drill (no DOM)
   directory-data.js        snapshot of the 358 listed sites + featured peers (scripts/snapshot-directory.mjs)
   shared-reads.js          the two reads the bridge shares: schemas + availability "bridge", callerOrigins ["*"]
   action-specs.js          every action's schema for the page (all local-only)
@@ -392,9 +437,10 @@ is a new receipt. Writes take turns, so two pins made together get their own `se
 chain link, and a second commit with the same `expectedVersion` is refused.
 
 This is trust on first use, the SSH `known_hosts` model. The receipt records the manifest
-digest and, when the attestation passes, the publisher key fingerprint seen at pin time. A
-later preview shows a different manifest digest as a rotation. BeaconGrid does not yet
-compare key fingerprints from one pin to the next.
+digest and, when the attestation passes, the publisher key fingerprint seen at pin time.
+Every later probe is compared with both ([key continuity](#key-continuity-and-the-key-swap-drill)).
+A pin from the page also refuses a key other than the one its confirmation showed, and an
+acknowledged key change records the key it replaced.
 
 ### Publisher attestations
 
@@ -402,8 +448,9 @@ An attestation here is **origin-bound publisher self-attestation**, not a certif
 publisher signs with its own key and names the origins it serves from. No certificate
 authority vouches for the key. A pass means the signed files are unchanged since that key
 signed them, for that origin. It does not say who holds the key, and whoever controls a
-site's host can re-sign it with a new one. The only anchor is trust on first use: the
-[Trusted Peers Ledger](#pins-and-the-ledger) records the key fingerprint with each pin.
+site's host can re-sign it with a new one. BeaconGrid's anchor is trust on first use: the
+[Trusted Peers Ledger](#pins-and-the-ledger) records the key fingerprint with each pin, and
+[every later probe is checked against it](#key-continuity-and-the-key-swap-drill).
 
 BeaconGrid calls a site **Attested** only when `origins` is a non-empty list that names the
 probed origin, and the signed files include `agent-manifest.json` and the network file it
@@ -485,7 +532,10 @@ for the [NANDA Index](https://nandaindex.org/) or a pull request to `agentic_web
 - Categories are assigned by keyword scoring and are marked "(auto)".
 - A Trust Passport checks published files and shared actions. It cannot tell whether an
   agent's instructions are honest; the agent says so.
-- The ledger and its key live in one browser profile; clearing site data removes them.
+- The ledger and its key live in one browser profile; clearing site data removes them, and
+  with them the pinned publisher keys.
+- Key continuity starts at the first pin. It cannot tell whether that first key, or a stolen
+  one, belongs to the publisher.
 - The bridge check and test-calls need a browser; in Node they are reported as unchecked.
 - The Wire Trace covers the page's own bridge calls. Partner calls made by the Discovery
   agent run inside the unchanged runtime and are not traced.

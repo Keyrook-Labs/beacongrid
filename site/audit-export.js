@@ -83,6 +83,22 @@ function publicUrl(address) {
 
 const milliseconds = (value) => (Number.isFinite(value) ? Math.round(value * 1000) / 1000 : null);
 
+/** The key-continuity (TOFU) verdict as the report records it: registry-core's keyContinuity. */
+function continuityRecord(c) {
+  return {
+    status: c?.status || "not-checked",
+    verdict: c?.label || "Not checked against a Trusted Peers Ledger",
+    blocker: c?.blocks === true,
+    detail: c?.detail || null,
+    pinnedReceipt: c?.seq ?? null,
+    pinnedAt: c?.pinnedAt ?? null,
+    pinnedPublisherKeySha256: c?.pinnedKey ?? null,
+    livePublisherKeySha256: c?.liveKey ?? null,
+    pinnedManifestSha256: c?.pinnedManifest ?? null,
+    liveManifestSha256: c?.liveManifest ?? null,
+  };
+}
+
 /** A benchmarkBridge result. Its call arguments are left out: the visitor can type them. */
 function benchmarkRecord(b) {
   if (!b) return null;
@@ -102,8 +118,11 @@ function benchmarkRecord(b) {
   };
 }
 
-/** One passport as the report records it. suite.js records its three sites the same way. */
-export function auditTarget(p, declared, benchmark, home) {
+/**
+ * One passport as the report records it. suite.js records its three sites the same way,
+ * without continuity: the ledger is the visitor's own.
+ */
+export function auditTarget(p, declared, benchmark, home, continuity) {
   const url = publicUrl(p.base || p.input);
   const attestation = p.attestation || {};
   const subjects = attestation.subjects || [];
@@ -135,7 +154,8 @@ export function auditTarget(p, declared, benchmark, home) {
       callerOrigins: { scope: scope.summary, detail: scope.detail, declared: declared?.origins ?? null, declaredIn: declared?.path ?? null, coveredByAttestation: declared?.signed === true },
     },
     latencyBenchmark: benchmarkRecord(benchmark),
-    blockers: [...(p.blockers || [])],
+    ...(continuity === undefined ? {} : { keyContinuity: continuityRecord(continuity) }),
+    blockers: [...(p.blockers || []), ...(continuity?.blocks ? [`${continuity.label}: ${continuity.detail}`] : [])],
     permalink: /^https?:\/\//.test(url) ? probePermalink(url, home) : null,
   };
 }
@@ -145,11 +165,12 @@ export function auditTarget(p, declared, benchmark, home) {
  *
  * :param options: {passports: [p] or [a, b] from probeSite; declared: each one's
  *   readDeclaredScope answer; benchmarks: each one's benchmarkBridge result, with
- *   measuredAt, or null; home: BeaconGrid's address; preset: the compare preset's id}.
+ *   measuredAt, or null; continuity: each one's TrustRegistry.continuity verdict, or null;
+ *   home: BeaconGrid's address; preset: the compare preset's id}.
  * :return: A plain object with the same keys in the same order, credentials redacted.
  */
-export function auditReport({ passports, declared = [], benchmarks = [], home = PUBLIC_HOME, preset = null }) {
-  const targets = passports.map((p, i) => auditTarget(p, declared[i], benchmarks[i], home));
+export function auditReport({ passports, declared = [], benchmarks = [], continuity = [], home = PUBLIC_HOME, preset = null }) {
+  const targets = passports.map((p, i) => auditTarget(p, declared[i], benchmarks[i], home, continuity[i] ?? null));
   let comparison = null;
   if (passports.length === 2) {
     const { verdict, leader, scoreDelta, differingChecks, differingPosture } = buildComparison(passports[0], passports[1], { declared });
@@ -210,6 +231,9 @@ const SUMMARY = [
   ["Manifest SHA-256 pin", (t) => (t.manifestSha256 ? mdCode(t.manifestSha256) : "not read")],
   ["Publisher key SHA-256 (ECDSA P-256)", (t) => (t.attestation.publisherKeySha256 ? mdCode(t.attestation.publisherKeySha256) : "none")],
   ["Publisher attestation", (t) => `${t.attestation.status}${t.attestation.publisher ? ` (${mdText(t.attestation.publisher)})` : ""}`],
+  ["Key continuity (TOFU)", (t) => (t.keyContinuity.blocker ? `**${mdText(t.keyContinuity.verdict)}**` : mdText(t.keyContinuity.verdict))],
+  ["Pinned publisher key (ledger)", (t) => (t.keyContinuity.pinnedPublisherKeySha256 ? `${mdCode(t.keyContinuity.pinnedPublisherKeySha256)} (receipt ${t.keyContinuity.pinnedReceipt})` : "none")],
+  ["Pinned manifest SHA-256 (ledger)", (t) => (t.keyContinuity.pinnedManifestSha256 ? mdCode(t.keyContinuity.pinnedManifestSha256) : "none")],
   ["Attested files", (t) => (t.attestation.attestedFiles ? `${t.attestation.attestedFiles} (${t.attestation.matchingFiles} match)` : "0")],
   ["Shared read actions", (t) => shared(t, t.bridge.sharedReads.map(mdCode))],
   ["Shared write or irreversible actions", (t) => shared(t, t.bridge.sharedChanges.map((a) => `${mdCode(a.name)} (${mdText(a.effect)})`))],
@@ -260,6 +284,7 @@ export function auditMarkdown(report) {
     [
       ...Object.entries(report.tierKey).map(([tier, meaning]) => `- **${tier}:** ${meaning}`),
       "- **Results:** pass, warn (partial credit or a warning), fail, unchecked (the check could not run and earns 0).",
+      "- **Key continuity:** the live manifest digest and publisher key compared with the pin in the auditor's Trusted Peers Ledger (trust on first use). A changed or unproven key is a blocker.",
       "- Files were read without credentials. Latency depends on the auditor's network.",
       "- A Trust Passport checks published files and shared actions. It cannot tell whether an agent's instructions are honest.",
     ].join("\n"),

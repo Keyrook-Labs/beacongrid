@@ -3,7 +3,7 @@
 // through textContent, never as HTML.
 import { CATEGORIES, SNAPSHOT_TIERS, declaresAction, entryView, localPeerBase, pickReachablePeer, rank, snapshotTier, topDeclaredActions } from "./registry-core.js";
 import { DIRECTORY_META, FEATURED_META } from "./directory-data.js";
-import { browserBridgeCall } from "./verifier.js";
+import { browserBridgeCall, publisherKey } from "./verifier.js";
 import { STEPS, journeySteps } from "./journey.js";
 import { PRESETS, buildComparison, presetOf, presetPair, presetsFor, readDeclaredScope, siteName } from "./compare.js";
 import { RUNS, benchmarkBridge, formatBytes, formatMs, sharedScale } from "./bridge-bench.js";
@@ -52,6 +52,8 @@ const ATTESTATION_LABEL = {
   absent: ["None published", "bad"], tampered: ["Tampered", "bad"], invalid: ["Invalid", "bad"], unchecked: ["Not checked", "warn"],
 };
 const SUITE_BADGE = { verified: "ok", review: "tier-partial", failed: "bad" };
+/** The badge class for each keyContinuity tone. */
+const CONTINUITY_BADGE = { good: "ok", warn: "tier-partial", bad: "bad", neutral: "muted" };
 /** What the snapshot's "Bridge declared" means: a manifest was read, no bridge was called. */
 const BRIDGE_DECLARED = "Snapshot check of the manifest's bridge declaration: the site declares an action bridge and the bridge's manifest names an actions module. No bridge was called. Probe live or Verify 3-Origin Suite calls it live";
 const STEP_MARK = { done: "✓", failed: "!", skipped: "–" };
@@ -153,6 +155,8 @@ export class BeaconUI {
   /** Each passport's latest bridge benchmark, and its declared callerOrigins, for the audit export. */
   static benchmarks = new WeakMap();
   static scopes = new WeakMap();
+  /** The key-swap drill running on a passport. A new probe makes a new passport, so it ends. */
+  static drills = new WeakMap();
 
   static start(App) {
     BeaconUI.App = App;
@@ -217,10 +221,15 @@ export class BeaconUI {
     return /^https?:$/.test(location.protocol) ? new URL("./", location.href).href : PUBLIC_HOME;
   }
 
-  static onRegistryChange() {
+  static onRegistryChange(kind) {
     BeaconUI.renderMeta();
     BeaconUI.renderLedger();
     if (BeaconUI.selectedId) BeaconUI.renderInspector();
+    BeaconUI.refreshTofu();
+    // A pin or revocation also changes the open report's pin line.
+    const box = $("#pin-box");
+    const open = kind !== "probe" && box ? BeaconUI.registry.passportFor(BeaconUI.reportBase) : null;
+    if (open?.ok) box.replaceChildren(...BeaconUI.pinBox(open));
     BeaconUI.renderJourney();
   }
 
@@ -540,6 +549,7 @@ export class BeaconUI {
         presets.map((preset) => h("button", { type: "button", class: "link", "data-compare": preset.id, title: preset.label, "aria-label": preset.label, on: { click: () => BeaconUI.runPreset(preset.id) } }, entry.base === fieldcraft ? preset.name : "Fieldcraft"))) : null,
     );
     if (!p) {
+      if (pinned?.payload.kind === "pin") pinRow.append(h("span", { class: "pin-status ok-text" }, `${pinLine} · probe live to check its publisher key`));
       return [
         h("div", { class: "passport-top" }, gauge(null), h("div", { class: "score-meta" }, h("span", { class: "score-title" }, "Trust passport"), h("span", { class: "muted small" }, "Not probed in this session. Probe live reads its files from your browser and scores 11 checks."))),
         controls,
@@ -553,6 +563,7 @@ export class BeaconUI {
         scoreBlock(p),
         p.ok ? h("dl", { class: "pin-mini" }, h("dt", {}, "Manifest SHA-256"), h("dd", { class: "mono", title: p.manifestSha256 }, short(p.manifestSha256, 12)), h("dt", {}, "Probed"), h("dd", { class: "mono" }, `${p.probedAt.slice(11, 19)} UTC`)) : null,
       ),
+      BeaconUI.tofuSlot(p),
       controls,
       pinRow,
       auditRow,
@@ -623,6 +634,107 @@ export class BeaconUI {
     BeaconUI.renderInspector();
   }
 
+  // ---- Key continuity (trust on first use) ----
+  /** A Trust Passport's key-continuity panel, refilled when the ledger or a probe changes. */
+  static tofuSlot(passport) {
+    const slot = h("div", { class: "tofu-slot", "data-tofu": passport.base, "aria-live": "polite" });
+    BeaconUI.fillTofu(slot, passport);
+    return slot;
+  }
+
+  /** The drill while one runs on this passport; else the pin's verdict, or the way to get one. */
+  static fillTofu(slot, passport) {
+    const drill = BeaconUI.drills.get(passport);
+    const continuity = BeaconUI.registry.continuity(passport);
+    const attested = !!publisherKey(passport).proven;
+    const view = drill ? BeaconUI.drillView(slot, passport, drill)
+      : continuity && (continuity.status !== "unpinned" || attested) ? BeaconUI.continuityView(slot, passport, continuity, attested) : null;
+    slot.replaceChildren(...(view ? [view] : []));
+  }
+
+  /** Refill every panel, or one site's, from its newest probe. */
+  static refreshTofu(base) {
+    for (const slot of document.querySelectorAll(".tofu-slot")) {
+      if (base && slot.dataset.tofu !== base) continue;
+      const passport = BeaconUI.registry.passportFor(slot.dataset.tofu);
+      if (passport) BeaconUI.fillTofu(slot, passport);
+    }
+  }
+
+  static continuityView(slot, passport, c, attested) {
+    const unpinned = c.status === "unpinned";
+    const drill = attested && !c.blocks
+      ? h("button", { type: "button", class: "small drill-start", title: "Signs these same files with a freshly generated ECDSA P-256 key, in this tab only, and checks that copy against your ledger", on: { click: (event) => BeaconUI.runDrill(event.currentTarget, slot, passport) } }, "Simulate Key-Swap Attack")
+      : null;
+    return h("section", { class: `tofu tone-${c.tone}`, "data-continuity": c.status },
+      h("p", { class: "tofu-title" }, unpinned ? "Not pinned · no key to compare yet" : c.label),
+      h("p", { class: "tofu-detail" }, unpinned ? "Pin it, and every later probe checks the publisher key and manifest against your ledger." : c.detail),
+      c.blocks ? BeaconUI.keyPair(`Pinned key · receipt #${c.seq}`, c.pinnedKey, "Live key", c.liveKey) : null,
+      drill ? h("div", { class: "tofu-actions" }, drill) : null,
+    );
+  }
+
+  /** Two publisher key fingerprints, side by side. */
+  static keyPair(leftLabel, left, rightLabel, right) {
+    const side = (label, key) => h("div", {}, h("dt", {}, label), h("dd", { class: "mono" }, key || "no verifiable key"));
+    return h("dl", { class: "tofu-keys" }, side(leftLabel, left), side(rightLabel, right));
+  }
+
+  /** The drill's result: the rogue copy passes self-attestation, and the pin decides. */
+  static drillView(slot, passport, drill) {
+    const forged = drill.passport;
+    const continuity = BeaconUI.registry.continuity(forged);
+    const caught = continuity.status === "key-changed";
+    const subjects = forged.attestation.subjects;
+    const verdict = (status, lead, text, title) => h("li", { title }, h("span", { class: `mark-dot ${status}`, "aria-hidden": "true" }, MARK[status]), h("span", {}, h("strong", {}, lead), " ", text));
+    const pinStatus = h("div", { class: "pin-status" });
+    return h("section", { class: `tofu drill tone-${caught ? "bad" : "warn"}`, "data-continuity": continuity.status },
+      h("p", { class: "tofu-title", tabindex: "-1" }, caught
+        ? ["KEY MISMATCH CAUGHT · ", h("span", { class: "keep" }, `Pinned ${short(continuity.pinnedKey, 15)}`), " ≠ ", h("span", { class: "keep" }, `Rogue ${short(drill.rogueKeyFingerprint, 15)}`)]
+        : "Rogue key accepted · nothing pinned to compare"),
+      BeaconUI.keyPair(caught ? `Pinned key · receipt #${continuity.seq}` : "Real key · not pinned", caught ? continuity.pinnedKey : drill.realKeyFingerprint, "Rogue key · signs the copy", drill.rogueKeyFingerprint),
+      h("ul", { class: "tofu-verdicts" },
+        verdict("pass", "Self-attestation alone accepts it:", `${subjects.filter((x) => x.status === "match").length} of ${subjects.length} files match the rogue signature, ${forged.score}/100 ${forged.tierLabel}.`),
+        caught
+          ? verdict("fail", "Your TOFU ledger catches it:", "re-pin is refused until you acknowledge the new key.", BeaconUI.registry.previewFrom(forged).reason)
+          : verdict("warn", "Your ledger cannot catch it yet:", "a first visit would trust the rogue key. Pin the real one first."),
+      ),
+      h("div", { class: "tofu-actions" },
+        caught ? null : h("button", { type: "button", class: "small", on: { click: () => BeaconUI.pinFlow(passport.base, pinStatus) } }, "Pin the real key…"),
+        h("button", { type: "button", class: `small drill-end ${caught ? "" : "secondary"}`, on: { click: () => BeaconUI.restoreKey(slot, passport) } }, "Restore Real Key"),
+        h("span", { class: "muted small" }, "Drill in this tab only: no file, server or pin changed."),
+      ),
+      pinStatus,
+    );
+  }
+
+  static async runDrill(button, slot, passport) {
+    button.disabled = true;
+    button.textContent = "Signing with a rogue key…";
+    let drill;
+    try {
+      drill = await BeaconUI.registry.simulateKeySwap(passport);
+    } catch (error) {
+      drill = { ok: false, reason: error.message };
+    }
+    if (!drill.ok) {
+      button.disabled = false;
+      button.textContent = "Simulate Key-Swap Attack";
+      button.parentElement.append(h("p", { class: "diag" }, `The drill did not run: ${drill.reason}`));
+      return;
+    }
+    BeaconUI.drills.set(passport, drill);
+    BeaconUI.fillTofu(slot, passport);
+    slot.querySelector(".tofu-title")?.focus({ preventScroll: true });
+    slot.scrollIntoView({ block: "nearest" });
+  }
+
+  static restoreKey(slot, passport) {
+    BeaconUI.drills.delete(passport);
+    BeaconUI.fillTofu(slot, passport);
+    slot.querySelector(".drill-start")?.focus({ preventScroll: true });
+  }
+
   // ---- Verifier ----
   static setupVerifier() {
     $("#probe-form").addEventListener("submit", (event) => {
@@ -671,6 +783,7 @@ export class BeaconUI {
         h("div", {}, h("h2", { tabindex: "-1" }, p.brand || p.networkName || hostOf(p.base || p.input)), h("p", { class: "mono muted" }, p.networkUrl || p.base || p.input), p.description ? h("p", { class: "small" }, p.description) : null),
         scoreBlock(p, true),
       ),
+      BeaconUI.tofuSlot(p),
       BeaconUI.shareBar(p),
       checkList(p, true),
       h("p", { class: "mono muted small" }, `Probed ${p.probedAt.replace("T", " ").slice(0, 19)} UTC from ${p.callerOrigin}. Weights add to 100; an unchecked item earns nothing.`),
@@ -729,7 +842,7 @@ export class BeaconUI {
       const what = passports.length > 1 ? "Side-by-side compliance report" : "Compliance report";
       const button = h("button", { type: "button", class: "secondary small", "data-audit": ext, title: `${what} as ${ext === "md" ? "Markdown" : "JSON"}: score, tier, digests, 11 checks, bridge scope and any benchmark run here`, on: { click: async () => {
         try {
-          const report = auditReport({ passports, declared: await Promise.all(passports.map((p) => BeaconUI.declaredScope(p))), benchmarks: passports.map((p) => BeaconUI.benchmarks.get(p) || null), home: BeaconUI.home(), preset });
+          const report = auditReport({ passports, declared: await Promise.all(passports.map((p) => BeaconUI.declaredScope(p))), benchmarks: passports.map((p) => BeaconUI.benchmarks.get(p) || null), continuity: passports.map((p) => BeaconUI.registry.continuity(p)), home: BeaconUI.home(), preset });
           const name = auditFilename(report, ext);
           BeaconUI.download(name, ext === "md" ? auditMarkdown(report) : auditJson(report), ext === "md" ? "text/markdown;charset=utf-8" : "application/json");
           BeaconUI.flash(button, "Downloaded ✓", label);
@@ -875,38 +988,58 @@ export class BeaconUI {
     return box;
   }
 
-  /** The page's own pin flow: the same preview and commit the agent uses, after a dialog. */
-  static async pinFlow(base, box = $("#pin-box")) {
+  /**
+   * The page's own pin flow: the same preview and commit the agent uses, after a dialog.
+   * A changed publisher key stops it. Only here can the visitor acknowledge that change, by
+   * passing the live key back as acknowledgeKeyChange.
+   */
+  static async pinFlow(base, box = $("#pin-box"), acknowledgeKeyChange) {
     const again = (p) => (box.id === "pin-box" && p ? BeaconUI.pinBox(p) : []);
     box.replaceChildren(h("p", { class: "small muted" }, "Running the pre-check: probing the site again…"));
-    const preview = await BeaconUI.page.preview_trust_pin({ url: base });
+    const preview = await BeaconUI.page.preview_trust_pin({ url: base, acknowledgeKeyChange });
     const passport = BeaconUI.registry.passportFor(base);
+    if (preview.continuity?.blocks) BeaconUI.refreshTofu(base);
     if (!preview.ok) {
-      box.replaceChildren(h("p", { class: "diag" }, preview.reason), ...again(passport));
+      // A key change can be acknowledged when it is the only blocker.
+      const review = preview.continuity?.blocks && preview.blockers?.length === 1 && acknowledgeKeyChange === undefined
+        ? h("button", { type: "button", class: "secondary small", "data-review": "", on: { click: () => BeaconUI.pinFlow(base, box, preview.continuity.liveKey || "none") } }, "Review the key change…")
+        : null;
+      box.replaceChildren(h("p", { class: "diag" }, preview.reason), ...(review ? [review] : []), ...again(passport));
       return;
     }
-    const confirmed = await BeaconUI.confirmDialog(BeaconUI.pinDialogContent(preview, { url: base, expectedVersion: preview.version, expectedManifestSha256: preview.manifestSha256 }, location.origin));
+    const args = { url: base, expectedVersion: preview.version, expectedManifestSha256: preview.manifestSha256, expectedPublisherKeyFingerprint: preview.publisherKeyFingerprint, ...(acknowledgeKeyChange ? { acknowledgeKeyChange } : {}) };
+    const confirmed = await BeaconUI.confirmDialog(BeaconUI.pinDialogContent(preview, args, location.origin));
     if (!confirmed) {
       box.replaceChildren(h("p", { class: "small muted" }, "Not pinned."), ...again(passport));
       return;
     }
-    const result = await BeaconUI.page.commit_trust_pin({ url: base, expectedVersion: preview.version, expectedManifestSha256: preview.manifestSha256 });
+    const result = await BeaconUI.page.commit_trust_pin(args);
     box.replaceChildren(h("p", { class: result.ok ? "small ok-text" : "diag" }, result.ok ? `Pinned as receipt #${result.seq} · ${short(result.receiptSha256, 12)}` : result.reason), ...again(BeaconUI.registry.passportFor(base) || passport));
   }
 
   /** What the pin dialog says: shared by the page's button and the assistant (site.js). */
   static pinDialogContent(preview, args, origin) {
+    const continuity = preview.continuity;
+    const change = !!continuity?.blocks;
+    const key = preview.publisherKeyFingerprint;
+    const first = !continuity || continuity.status === "unpinned";
+    const unproven = continuity?.status === "key-missing";
     return {
-      title: "Pin this site in your Trusted Peers Ledger?",
-      sentence: "BeaconGrid will sign a receipt in this browser that binds the site to the manifest digest below. It cannot be deleted; a later revocation is a new receipt.",
-      confirm: "Sign and pin",
+      title: !change ? "Pin this site in your Trusted Peers Ledger?" : unproven ? "The pinned key is no longer proven. Pin anyway?" : "The publisher key changed. Pin anyway?",
+      sentence: change
+        ? `Receipt #${continuity.seq} trusts ${unproven ? "a key this site no longer proves" : "another key"}, and a hijacked site looks exactly like this. Pin only if the publisher confirmed the change through another channel.`
+        : "BeaconGrid will sign a receipt in this browser that binds the site to the manifest digest and publisher key below. It cannot be deleted; a later revocation is a new receipt.",
+      confirm: change ? "Trust the change and pin" : "Sign and pin",
       decline: "Don't pin",
+      acknowledge: change ? "The publisher confirmed this change to me through another channel." : null,
       details: {
         Site: preview.base,
         Network: preview.networkName || "—",
         "Manifest SHA-256": preview.manifestSha256,
         "Trust score": `${preview.trustScore}/100 (${preview.tierLabel})`,
-        "Publisher key": preview.publisherKeyFingerprint || "No verified attestation",
+        ...(change ? { "Pinned publisher key": continuity.pinnedKey } : {}),
+        [change ? "Live publisher key" : "Publisher key"]: key || "No verified attestation",
+        "Key continuity": !first ? continuity.label : key ? "First pin: later probes are checked against this key" : "First pin: no publisher key to record",
         "Replaces pin": preview.rotation ? `#${preview.rotation.previousSeq} at ${preview.rotation.previousManifestSha256.slice(0, 16)}…` : "None",
         "Ledger version": String(preview.version),
       },
@@ -924,8 +1057,14 @@ export class BeaconUI {
       const exact = h("details", {}, h("summary", {}, "Technical details"), h("pre", {}, content.exact));
       const yes = h("button", { type: "button", on: { click: () => dialog.close("confirm") } }, content.confirm);
       const no = h("button", { type: "button", class: "assistant-decline", on: { click: () => dialog.close("decline") } }, content.decline);
+      let acknowledge = null;
+      if (content.acknowledge) {
+        const box = h("input", { type: "checkbox", on: { change: () => { yes.disabled = !box.checked; } } });
+        acknowledge = h("label", { class: "acknowledge" }, box, h("span", {}, content.acknowledge));
+        yes.disabled = true;
+      }
       dialog.addEventListener("close", () => { dialog.remove(); resolve(dialog.returnValue === "confirm"); });
-      dialog.append(title, h("p", {}, content.sentence), list, exact, yes, no);
+      dialog.append(title, h("p", {}, content.sentence), list, exact, ...(acknowledge ? [acknowledge] : []), yes, no);
       document.body.append(dialog);
       dialog.showModal();
     });
@@ -961,6 +1100,7 @@ export class BeaconUI {
       passport,
       call: BeaconUI.testCalls.get(base),
       receipt: base ? BeaconUI.registry.ledger.latestFor(base)?.payload : null,
+      continuity: passport ? BeaconUI.registry.continuity(passport) : null,
     });
     for (const step of steps) {
       const item = $(`#journey-steps [data-step="${step.id}"]`);
@@ -1125,6 +1265,10 @@ export class BeaconUI {
 
   /** Two score rings, the verdict, the security posture and the 11-check diff. */
   static comparisonView(cmp, passports) {
+    const pinBadge = (p) => {
+      const c = BeaconUI.registry.continuity(p);
+      return c && c.status !== "unpinned" ? h("span", { class: `badge ${CONTINUITY_BADGE[c.tone]}`, title: c.detail }, c.label) : null;
+    };
     const peer = (key, p) => h("div", { class: `peer peer-${key}` },
       gauge(p, 76),
       h("div", { class: "peer-text" },
@@ -1133,6 +1277,7 @@ export class BeaconUI {
         h("span", { class: "peer-url mono muted", title: p.base || p.input }, hostOf(p.base || p.input)),
         h("span", { class: "peer-badges" },
           badge(`tier-${p.tier}`, p.tierLabel || p.tier),
+          pinBadge(p),
           cmp.leader === key ? h("span", { class: "lead-tag mono" }, `+${Math.abs(cmp.scoreDelta)}`) : null,
           h("button", { type: "button", class: "link", "aria-label": `Full passport of ${cmp[key].name}`, on: { click: () => BeaconUI.runReport(p.base || p.input) } }, "Full passport →"),
         ),
@@ -1285,6 +1430,7 @@ export class BeaconUI {
       const [label, tone] = ATTESTATION_LABEL[row.attestation.status] || ATTESTATION_LABEL.unchecked;
       const actions = [...row.reads.map((name) => ({ name, effect: "read" })), ...row.changes];
       const ms = row.call?.roundTripMs;
+      const continuity = passport ? BeaconUI.registry.continuity(passport) : null;
       rows[i].replaceChildren(
         h("th", { scope: "row" },
           h("strong", {}, passport ? siteName(passport) : target.name),
@@ -1294,7 +1440,8 @@ export class BeaconUI {
         h("td", { class: `tone-${tone}` }, h("strong", {}, label),
           row.attestation.publisher ? h("span", { class: "fact-detail" }, row.attestation.publisher) : null,
           row.attestation.keyFingerprint ? h("span", { class: "fact-detail mono", title: row.attestation.keyFingerprint }, `key ${short(row.attestation.keyFingerprint, 19)}`) : null,
-          row.attestation.files ? h("span", { class: "fact-detail" }, `${row.attestation.matching} of ${row.attestation.files} signed files match`) : null),
+          row.attestation.files ? h("span", { class: "fact-detail" }, `${row.attestation.matching} of ${row.attestation.files} signed files match`) : null,
+          continuity && continuity.status !== "unpinned" ? h("span", { class: `fact-detail pin-verdict tone-${continuity.tone}`, title: continuity.detail }, continuity.label) : null),
         h("td", {}, actions.length ? h("span", { class: "action-list" }, actions.map((a) => h("code", { title: a.effect }, a.effect === "read" ? a.name : `${a.name} (${a.effect})`))) : h("span", { class: "muted" }, "none"),
           actions.length ? h("span", { class: "fact-detail" }, `${row.reads.length} read, ${row.changes.length} write or irreversible`) : null),
         h("td", {}, badge(SUITE_BADGE[row.status], SUITE_STATUS[row.status]),
@@ -1334,6 +1481,7 @@ export class BeaconUI {
   // ---- Ledger ----
   static setupLedger() {
     $("#ledger-verify").addEventListener("click", BeaconUI.verifyLedger);
+    $("#ledger-recheck").addEventListener("click", () => BeaconUI.recheck());
     $("#ledger-export").addEventListener("click", () => {
       const blob = new Blob([JSON.stringify(BeaconUI.registry.ledger.receipts, null, 2)], { type: "application/json" });
       const a = h("a", { href: URL.createObjectURL(blob), download: "beacongrid-trusted-peers.json" });
@@ -1352,11 +1500,19 @@ export class BeaconUI {
     const rows = [...ledger.receipts].reverse().map((r) => {
       const p = r.payload;
       const active = p.kind === "pin" && latest.get(p.base) === p.seq;
+      const live = active ? BeaconUI.registry.passportFor(p.base) : null;
+      const continuity = live ? BeaconUI.registry.continuity(live) : null;
       return h("tr", { class: p.kind },
         h("td", { class: "num mono" }, String(p.seq)),
-        h("td", {}, p.kind === "pin" ? badge(active ? "ok" : "muted", active ? "pin" : "pin (superseded)") : badge("bad", "revoke")),
+        h("td", {}, p.kind === "pin" ? badge(active ? "ok" : "muted", active ? "pin" : "pin (superseded)") : badge("bad", "revoke"),
+          p.keyChangeAcknowledged ? h("span", { class: "badge tier-partial", title: `Replaced the pinned key ${p.replacedPublisherKeyFingerprint || "none"}` }, "key change acknowledged") : null),
         h("td", {}, h("span", { class: "site-name" }, p.networkName || "—"), h("span", { class: "site-host mono" }, hostOf(p.base))),
         h("td", { class: "mono", title: p.manifestSha256 }, short(p.manifestSha256, 16)),
+        h("td", { class: "ledger-key-cell" },
+          h("span", { class: "mono", title: p.publisherKeyFingerprint || "" }, p.kind !== "pin" ? "—" : p.publisherKeyFingerprint ? short(p.publisherKeyFingerprint, 15) : "no key"),
+          continuity && continuity.status !== "unpinned" ? h("span", { class: `badge ${CONTINUITY_BADGE[continuity.tone]}`, title: continuity.detail }, continuity.label) : null,
+          continuity?.blocks ? h("span", { class: "mono live-key", title: continuity.liveKey || "" }, `live ${continuity.liveKey ? short(continuity.liveKey, 15) : "no verifiable key"}`) : null,
+          active && !live ? h("button", { type: "button", class: "link", "aria-label": `Check the publisher key of ${hostOf(p.base)} now`, on: { click: () => BeaconUI.recheck([p.base]) } }, "Check now") : null),
         h("td", { class: "num mono" }, p.trustScore === undefined ? "—" : String(p.trustScore)),
         h("td", { class: "mono" }, p.at.replace("T", " ").slice(0, 16)),
         h("td", { class: "mono muted", title: r.receiptSha256 }, short(r.receiptSha256, 10)),
@@ -1365,6 +1521,26 @@ export class BeaconUI {
     });
     $("#ledger-rows").replaceChildren(...rows);
     $("#ledger-empty").hidden = rows.length > 0;
+  }
+
+  /** Probe pinned sites live, so each row shows whether the pinned key and manifest still hold. */
+  static async recheck(bases = BeaconUI.registry.ledger.activePins().map((r) => r.payload.base)) {
+    const status = $("#ledger-status");
+    const button = $("#ledger-recheck");
+    if (!bases.length) { status.textContent = "No active pin to check."; return; }
+    button.disabled = true;
+    status.textContent = `Probing ${bases.length} pinned ${bases.length === 1 ? "site" : "sites"} live…`;
+    try {
+      for (const base of bases) await BeaconUI.page.probe_agent_site({ url: base });
+      const verdicts = bases.map((base) => BeaconUI.registry.continuity(BeaconUI.registry.passportFor(base)));
+      const blocked = verdicts.filter((c) => c?.blocks).length;
+      const unread = verdicts.filter((c) => c?.status === "unread").length;
+      status.textContent = `Checked ${bases.length}: ${blocked ? `${blocked} with a changed or unproven publisher key` : "no changed publisher key"}${unread ? `, ${unread} not readable` : ""}.`;
+    } catch (error) {
+      status.textContent = `The check failed: ${error.message}`;
+    } finally {
+      button.disabled = false;
+    }
   }
 
   static async revoke(base) {

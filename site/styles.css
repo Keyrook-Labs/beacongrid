@@ -262,6 +262,38 @@ legend .muted { font-weight: 400; }
 .passport-card .call-out { flex: none; max-height: 120px; }
 .audit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 
+/* Key continuity (trust on first use): the pin's verdict on the live probe, and the drill. */
+.tofu-slot:empty { display: none; }
+.report-left > .tofu-slot { margin: 10px 0 0; }
+.tofu { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--sunk); font-size: 12px; }
+.tofu p { margin: 0; }
+.tofu-title { font-size: 12.5px; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+.tofu-title .keep { white-space: nowrap; }
+.tofu-detail { color: var(--ink-2); font-size: 11.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.tofu.tone-good { background: var(--emerald-bg); border-color: var(--emerald-soft); }
+.tofu.tone-good .tofu-title { color: var(--emerald); }
+.tofu.tone-warn { background: var(--amber-bg); border-color: #fde68a; }
+.tofu.tone-warn .tofu-title { color: var(--amber); }
+.tofu.tone-bad { background: var(--crimson-bg); border-color: var(--crimson); }
+.tofu.tone-bad .tofu-title { color: var(--crimson); }
+.tofu-keys { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; margin: 0; }
+.tofu-keys div { min-width: 0; padding: 5px 7px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; }
+.tofu-keys dt { font-size: 10.5px; font-weight: 600; color: var(--muted); }
+.tofu-keys dd { margin: 2px 0 0; font-size: 10.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.tofu.tone-bad .tofu-keys div + div { border-color: var(--crimson); }
+.tofu.tone-bad .tofu-keys div + div dd { color: var(--crimson); }
+.tofu-verdicts { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 11.5px; line-height: 1.4; }
+.tofu-verdicts li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 7px; align-items: start; }
+.tofu-verdicts .mark-dot { margin: 0; }
+.tofu-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.tofu-actions .diag { flex-basis: 100%; }
+:is(.passport-card, .report-left):has(.tofu.tone-bad) { border-top-color: var(--crimson); }
+:is(.passport-card, .report-left):has(.tofu.tone-bad) .gauge-value { stroke: var(--crimson); }
+:is(.passport-card, .report-left):has(.tofu.tone-bad) .gauge-num { color: var(--crimson); }
+.pin-verdict.tone-good { color: var(--emerald); }
+.pin-verdict.tone-warn { color: var(--amber); }
+.pin-verdict.tone-bad { color: var(--crimson); font-weight: 600; }
+
 /* Live Wire Trace: one bridge session as the frames it posted, laid out like a protocol log. */
 .wire-slot:empty { display: none; }
 .wire { flex: none; min-width: 0; background: var(--card); border: 1px solid var(--line); border-bottom-color: var(--edge); border-radius: var(--radius-sm); }
@@ -461,6 +493,10 @@ body[data-tab="verifier"]:has(.verifier.suite-view) .journey { display: none; }
 .ledger-head p { margin: 4px 0 0; max-width: 620px; font-size: 12.5px; }
 .ledger-page > .scroll { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-sheet); }
 #ledger-table tr.revoke td { color: var(--muted); }
+.ledger-key-cell > * { margin-right: 6px; }
+.ledger-key-cell .live-key { display: block; color: var(--crimson); }
+#ledger-status { width: 0; min-width: 100%; } /* wraps under the buttons without widening their column */
+#ledger-status:empty { display: none; }
 
 /* Playground: builder and live widget | generated files */
 .playground { display: grid; grid-template-columns: minmax(0, 1fr) 520px; gap: var(--gap); }
@@ -623,6 +659,7 @@ body > dialog button { margin-right: 8px; }
 .assistant-review details { margin: 12px 0; }
 .assistant-review pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 11.5px var(--mono); }
 .assistant-review .assistant-decline { background: transparent; color: inherit; border: 1px solid currentColor; }
+.acknowledge { display: flex; gap: 8px; align-items: flex-start; margin: 12px 0; padding: 8px 10px; border: 1px solid var(--crimson); border-radius: var(--radius-sm); background: var(--crimson-bg); font-weight: 600; }
 
 @media (prefers-reduced-motion: reduce) {
   #dir-table tr.row { transition: none; }

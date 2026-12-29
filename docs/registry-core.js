@@ -3,13 +3,71 @@
 // the Node tests drive it with a fake fetch.
 import { canonicalJson, generateSigningKeys, keyFingerprint, publicJwk, sha256Hex, signPayload, verifyPayload } from "./lib/agentify-dom.js";
 import { DIRECTORY, DIRECTORY_META, FEATURED, FEATURED_META } from "./directory-data.js";
-import { compactPassport, probeSite } from "./verifier.js";
+import { compactPassport, probeSite, publisherKey, simulateKeySwap } from "./verifier.js";
 import { PARTNER_BASE } from "./partner-config.js";
 
 export const CATEGORIES = ["Trust & Safety", "Discovery & Directory", "Developer Tools", "Money & Commerce", "Learning & Research", "Civic & Legal", "Health & Care", "Travel & Local", "Work & Productivity", "Media & Culture", "Other"];
 export const SNAPSHOT_TIERS = ["reachable", "cors-missing", "unreachable", "invalid", "local-peer"];
 export const RECEIPT_TYPE = "beacongrid/trust-pin/v1";
 const MIN_PIN_SCORE = 40;
+
+/**
+ * Key continuity, trust on first use: what a live probe says about a site's active pin. The
+ * labels are the words every surface shows. blocks: no new pin without an acknowledgement.
+ */
+export const CONTINUITY = Object.freeze({
+  match: { label: "Pinned · Key & Manifest Match", tone: "good" },
+  updated: { label: "Manifest Updated · Same Publisher Key", tone: "warn" },
+  "key-changed": { label: "PUBLISHER KEY CHANGED · POSSIBLE HIJACK", tone: "bad", blocks: true },
+  "key-missing": { label: "PINNED KEY NOT PROVEN · POSSIBLE HIJACK", tone: "bad", blocks: true },
+  "no-key": { label: "Pinned · Manifest Match, No Key Pinned", tone: "warn" },
+  "no-key-updated": { label: "Manifest Updated · No Key Pinned", tone: "warn" },
+  unread: { label: "Pinned · Live Site Not Readable", tone: "warn" },
+  unpinned: { label: "Not pinned in this browser", tone: "neutral" },
+});
+
+const brief = (fingerprint) => (fingerprint ? `${fingerprint.slice(0, 15)}…${fingerprint.slice(-4)}` : "no verifiable key");
+
+function continuityDetail(status, { seq, pinnedKey, liveKey, pinnedManifest, liveManifest }, passport) {
+  if (status === "match") return `The key pinned in receipt #${seq} signs this manifest, unchanged since the pin.`;
+  if (status === "updated") return `The manifest changed since receipt #${seq} (sha256 ${pinnedManifest.slice(0, 10)}… → ${liveManifest.slice(0, 10)}…), and the pinned key signed the new one.`;
+  if (status === "key-changed") return `Receipt #${seq} pinned ${brief(pinnedKey)}, but the live site is signed by ${brief(liveKey)}.`;
+  if (status === "key-missing") {
+    const why = passport.attestation?.present ? passport.checks.find((c) => c.id === "attestation")?.detail : passport.attestation?.reason;
+    return `Receipt #${seq} pinned ${brief(pinnedKey)}, and the live site no longer proves it. ${why || ""}`.trim();
+  }
+  if (status === "no-key") return `Receipt #${seq} recorded no publisher key, so only the manifest digest is compared.`;
+  if (status === "no-key-updated") return `The manifest changed since receipt #${seq}, which recorded no publisher key, so nothing shows who changed it.`;
+  if (status === "unread") return `Receipt #${seq} could not be checked: ${passport?.reason || "the probe failed."}`;
+  return "";
+}
+
+/**
+ * Compare a live probe with the site's pin, on both the manifest digest and the publisher
+ * key. The pinned key must still sign the live manifest for this origin. Another key, or no
+ * proof of the pinned one, blocks a silent re-pin.
+ *
+ * :param receipt: TrustLedger.latestFor(base): the site's newest receipt, or null.
+ * :param passport: A passport from probeSite.
+ * :return: {status, label, tone, blocks, detail, seq, pinnedAt, pinnedKey, liveKey,
+ *   pinnedManifest, liveManifest}. liveKey is the key whose signature on the live
+ *   attestation.json verifies, or null.
+ */
+export function keyContinuity(receipt, passport) {
+  const pin = receipt?.payload.kind === "pin" ? receipt.payload : null;
+  const { signer, proven } = publisherKey(passport);
+  const pinnedKey = pin?.publisherKeyFingerprint || null;
+  const liveManifest = passport?.manifestSha256 || null;
+  const status = !pin ? "unpinned"
+    : !passport?.ok ? "unread"
+      : !pinnedKey ? (liveManifest === pin.manifestSha256 ? "no-key" : "no-key-updated")
+        : signer && signer !== pinnedKey ? "key-changed"
+          : proven !== pinnedKey ? "key-missing"
+            : liveManifest === pin.manifestSha256 ? "match" : "updated";
+  const facts = { seq: pin?.seq ?? null, pinnedAt: pin?.at ?? null, pinnedKey, liveKey: signer, pinnedManifest: pin?.manifestSha256 ?? null, liveManifest };
+  const { label, tone, blocks = false } = CONTINUITY[status];
+  return { status, label, tone, blocks, detail: continuityDetail(status, facts, passport), ...facts };
+}
 
 /** Where the Fieldcraft Optical demo peer lives: its own origin, or beside this page. */
 export function localPeerBase(href = globalThis.location?.href) {
@@ -318,6 +376,19 @@ export class TrustRegistry {
     return { indexed: this.entries.length, official: this.entries.filter((e) => !e.local && !e.featured).length, featured: this.entries.filter((e) => e.featured).length, callableByPeers: callable, tiers, categories, source: DIRECTORY_META.source, snapshotAt: DIRECTORY_META.snapshotAt };
   }
 
+  /** This visitor's key-continuity verdict on a probed site, or null where there is no ledger. */
+  continuity(passport) {
+    return this.ledger && passport?.base ? keyContinuity(this.ledger.latestFor(passport.base), passport) : null;
+  }
+
+  /**
+   * The key-swap drill on a probed site: its files re-signed by a rogue key and scored by
+   * the same prober. Writes nothing: the probed passport and the ledger stay as they are.
+   */
+  simulateKeySwap(passport) {
+    return simulateKeySwap(passport, this.probeOptions);
+  }
+
   /** The registry's state: directory summary, trust pins, recent probe diagnostics. */
   getState() {
     const fieldcraft = this.entries.find((e) => e.id === "fieldcraft-optical");
@@ -327,7 +398,10 @@ export class TrustRegistry {
       today: this.now().toISOString().slice(0, 10),
       directory: this.summary(),
       trustedPeers: this.ledger
-        ? this.ledger.activePins().map((r) => ({ base: r.payload.base, networkName: r.payload.networkName, manifestSha256: r.payload.manifestSha256, trustScore: r.payload.trustScore, tier: r.payload.tier, pinnedAt: r.payload.at, receiptSha256: r.receiptSha256 }))
+        ? this.ledger.activePins().map((r) => {
+          const passport = this.passports.get(r.payload.base);
+          return { base: r.payload.base, networkName: r.payload.networkName, manifestSha256: r.payload.manifestSha256, publisherKeyFingerprint: r.payload.publisherKeyFingerprint || null, keyContinuity: passport ? keyContinuity(r, passport).label : "Not probed in this session", trustScore: r.payload.trustScore, tier: r.payload.tier, pinnedAt: r.payload.at, receiptSha256: r.receiptSha256 };
+        })
         : "Not shared: the Trusted Peers Ledger belongs to each visitor and stays on BeaconGrid's own page.",
       recentProbes: this.diagnostics.slice(-5).reverse(),
       partner: fieldcraft ? { name: fieldcraft.name, page: fieldcraft.url, networkUrl: new URL("fieldcraft", fieldcraft.base).href } : null,
@@ -339,7 +413,7 @@ export class TrustRegistry {
    * Probe a site live, or report its snapshot.
    *
    * :param args: {url, source: "live" | "snapshot"}
-   * :return: The compact passport, or the snapshot facts.
+   * :return: The compact passport, with keyContinuity for a pinned site, or the snapshot facts.
    */
   async probe({ url, source = "live" } = {}) {
     if (source === "snapshot") {
@@ -352,7 +426,9 @@ export class TrustRegistry {
     this.diagnostics.push({ base: passport.base || String(url), score: passport.score, tier: passport.tier, manifestSha256: passport.manifestSha256 || null, at: passport.probedAt, blockers: passport.blockers.slice(0, 3) });
     if (this.diagnostics.length > 20) this.diagnostics.shift();
     this.emit("probe", passport);
-    return { ...compactPassport(passport), source: "live" };
+    const continuity = this.continuity(passport);
+    const pinned = continuity && continuity.status !== "unpinned";
+    return { ...compactPassport(passport), ...(pinned ? { keyContinuity: { status: continuity.status, verdict: continuity.label, detail: continuity.detail, pinnedKeyFingerprint: continuity.pinnedKey, liveKeyFingerprint: continuity.liveKey } } : {}), source: "live" };
   }
 
   /** The full passport of the last live probe of a base, for the page. */
@@ -361,55 +437,69 @@ export class TrustRegistry {
   /**
    * The read-only check before a pin: probe live, then report what the pin would bind.
    *
-   * :param args: {url}
-   * :return: {ok, version, base, manifestSha256, trustScore, ...} or {ok: false, reason}.
+   * :param args: {url, acknowledgeKeyChange}. acknowledgeKeyChange, from the page only, names
+   *   the live key fingerprint (or "none") the visitor accepts in place of the pinned one.
+   * :return: {ok, version, base, manifestSha256, trustScore, continuity, ...} or {ok: false, reason}.
    */
-  async preview({ url } = {}) {
+  async preview({ url, acknowledgeKeyChange } = {}) {
     if (!this.ledger) return { ok: false, reason: "Pins live in each visitor's own ledger on BeaconGrid's page." };
     const passport = await probeSite(url, this.probeOptions);
     if (passport.base) this.passports.set(passport.base, passport);
-    return this.previewFrom(passport);
+    return this.previewFrom(passport, { acknowledgeKeyChange });
   }
 
-  previewFrom(passport) {
+  previewFrom(passport, { acknowledgeKeyChange } = {}) {
     const version = this.version;
-    if (!passport.ok) return { ok: false, field: "url", version, reason: `Cannot pin: ${passport.reason}`, trustScore: 0, tier: passport.tier };
+    const continuity = this.continuity(passport);
+    if (!passport.ok) return { ok: false, field: "url", version, reason: `Cannot pin: ${passport.reason}`, trustScore: 0, tier: passport.tier, continuity };
     const blockers = [...passport.blockers];
     if (passport.score < MIN_PIN_SCORE) blockers.push(`Trust score ${passport.score} is under ${MIN_PIN_SCORE}.`);
     const current = this.ledger.latestFor(passport.base);
     const pinned = current?.payload.kind === "pin" ? current.payload : null;
     // A pin records a publisher key only when its attestation covers this manifest on this origin.
-    const attested = passport.checks.some((c) => c.id === "attestation" && c.status === "pass");
-    if (pinned && pinned.manifestSha256 === passport.manifestSha256) blockers.push(`Already pinned at this manifest digest (receipt ${current.payload.seq}).`);
+    const publisherKeyFingerprint = publisherKey(passport).proven;
+    // A changed or unproven publisher key is never re-pinned silently. Only an
+    // acknowledgement that names the live key lifts the blocker.
+    const acknowledged = !!continuity?.blocks && acknowledgeKeyChange === (continuity.liveKey || "none");
+    if (continuity?.blocks && !acknowledged) {
+      const change = continuity.status === "key-changed" ? `receipt #${continuity.seq} pinned ${continuity.pinnedKey}, and the live site is signed by ${continuity.liveKey}.` : continuity.detail;
+      blockers.push(`${continuity.label}: ${change} Re-pin refused until the visitor acknowledges the change on BeaconGrid's page.`);
+    }
+    // The digest is already pinned, unless this pin would add the key the old one lacks.
+    else if (!acknowledged && pinned && pinned.manifestSha256 === passport.manifestSha256 && (pinned.publisherKeyFingerprint || !publisherKeyFingerprint)) blockers.push(`Already pinned at this manifest digest (receipt ${current.payload.seq}).`);
     const summary = {
       version,
       base: passport.base,
       networkName: passport.networkName || null,
       manifestSha256: passport.manifestSha256,
       networkSha256: passport.networkSha256 || null,
-      publisherKeyFingerprint: attested ? passport.attestation.keyFingerprint : null,
+      publisherKeyFingerprint,
       trustScore: passport.score,
       tier: passport.tier,
       tierLabel: passport.tierLabel,
-      rotation: pinned && pinned.manifestSha256 !== passport.manifestSha256 ? { previousManifestSha256: pinned.manifestSha256, previousSeq: current.payload.seq } : null,
+      rotation: pinned && (pinned.manifestSha256 !== passport.manifestSha256 || (pinned.publisherKeyFingerprint || null) !== publisherKeyFingerprint) ? { previousManifestSha256: pinned.manifestSha256, previousSeq: current.payload.seq } : null,
+      continuity,
+      ...(acknowledged ? { keyChangeAcknowledged: true } : {}),
     };
     if (blockers.length) return { ok: false, field: "url", reason: `Cannot pin: ${blockers.join(" ")}`, blockers, ...summary };
-    return { ok: true, ...summary, wouldSign: "An ECDSA P-256 receipt in this browser's Trusted Peers Ledger, binding the site to this manifest digest." };
+    return { ok: true, ...summary, wouldSign: "An ECDSA P-256 receipt in this browser's Trusted Peers Ledger, binding the site to this manifest digest and publisher key." };
   }
 
   /**
-   * Pin a site: re-run the check live, refuse a stale version or a changed manifest, then
-   * sign and store the receipt.
+   * Pin a site: re-run the check live, refuse a stale version, a changed manifest or a
+   * changed publisher key, then sign and store the receipt.
    *
-   * :param args: {url, expectedVersion, expectedManifestSha256}
+   * :param args: {url, expectedVersion, expectedManifestSha256}, and from the page only
+   *   {expectedPublisherKeyFingerprint, acknowledgeKeyChange}.
    * :return: The receipt summary, or {ok: false, field, reason}.
    */
-  async commit({ url, expectedVersion, expectedManifestSha256 } = {}) {
-    const check = await this.preview({ url });
+  async commit({ url, expectedVersion, expectedManifestSha256, expectedPublisherKeyFingerprint, acknowledgeKeyChange } = {}) {
+    const check = await this.preview({ url, acknowledgeKeyChange });
     const moved = () => ({ ok: false, field: "expectedVersion", reason: `The ledger changed since the preview: version ${this.version}, not ${expectedVersion}. Run the preview again.`, version: this.version });
     if (expectedVersion !== this.version) return moved();
     if (check.manifestSha256 && check.manifestSha256 !== expectedManifestSha256) return { ok: false, field: "expectedManifestSha256", reason: `The manifest changed since the preview: it is now sha256 ${check.manifestSha256}. Run the preview again and show the visitor the new digest.`, manifestSha256: check.manifestSha256, version: this.version };
     if (!check.ok) return check;
+    if (expectedPublisherKeyFingerprint !== undefined && check.publisherKeyFingerprint !== expectedPublisherKeyFingerprint) return { ok: false, field: "expectedPublisherKeyFingerprint", reason: "The publisher key changed since the preview. Run the preview again and show the visitor the new key.", version: this.version };
     const receipt = await this.ledger.append({
       kind: "pin",
       base: check.base,
@@ -418,6 +508,7 @@ export class TrustRegistry {
       manifestSha256: check.manifestSha256,
       networkSha256: check.networkSha256,
       publisherKeyFingerprint: check.publisherKeyFingerprint,
+      ...(check.keyChangeAcknowledged ? { keyChangeAcknowledged: true, replacedPublisherKeyFingerprint: check.continuity.pinnedKey } : {}),
       trustScore: check.trustScore,
       tier: check.tier,
       at: this.now().toISOString(),

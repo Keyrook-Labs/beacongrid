@@ -18,7 +18,7 @@ export class AssistantMount {
   static DIALOGS = {
     commit_trust_pin: {
       title: "Pin this site in your Trusted Peers Ledger?",
-      sentence: "BeaconGrid will sign a receipt in this browser that binds the site to the manifest digest below. It cannot be deleted; a later revocation is a new receipt.",
+      sentence: "BeaconGrid will sign a receipt in this browser that binds the site to the manifest digest and publisher key below. It cannot be deleted; a later revocation is a new receipt.",
       confirm: "Sign and pin",
       decline: "Don't pin",
     },
