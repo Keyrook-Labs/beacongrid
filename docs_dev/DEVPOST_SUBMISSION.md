@@ -34,6 +34,18 @@ Find, verify and trust agentic websites, and turn any web page into one, with a 
 
 `<YouTube URL>` (2:00, script in docs_dev/DEMO_SCRIPT.md)
 
+## Image gallery
+
+Upload these 1280×800 screenshots.
+
+- [3-Origin Suite, hosted: three origins verified, with wire traces](screenshot-suite.png)
+- [Directory, Trust Passport and Live Wire Trace](screenshot-beacongrid.png)
+- [agentify-dom playground: Run Generated Action refusing a stale total](screenshot-playground.png)
+- [Two peers compared side by side](screenshot-compare.png)
+- [Fieldcraft Optical](screenshot-fieldcraft.png)
+
+![The hosted 3-Origin Suite: BeaconGrid, Fieldcraft Optical and HarborQuote each 100/100 Attested and Verified, with a wire trace per origin](screenshot-suite.png)
+
 ---
 
 ## About the project
@@ -47,6 +59,8 @@ checks for every site. BeaconGrid takes on three of the challenge's prompts toge
 directory, a trust component, and a reusable library.
 
 ### What it does
+
+**New in v1.8: Run Generated Action.** In the agentify-dom playground, a judge can pick a template or edit the page HTML, choose any action read from it (`read`, `write` or `irreversible`; bridge or local), see its generated JSON Schema, edit the JSON arguments and run it. **Test Invalid / Refusal** fills arguments that trip the library's real schema, version or total guard, and **Run Action** prints the refusal agentify-dom returns.
 
 **Directory.** All 358 sites in the official `agentic_websites.md`, plus our three live
 peers (Fieldcraft Optical, and PortDesk and HarborQuote as featured peers, probed from
@@ -102,7 +116,9 @@ signing and verification, and a scaffold generator whose output passes the offic
 `build_network.mjs` with 0 errors and 0 warnings. BeaconGrid has a playground tab for it,
 with three starters (Corner Bakery, Dental Clinic, Export Freight Desk) that run live, pass
 8 in-browser checks and pass the official builder. The freight desk also generates a bridge
-file that shares its rate quote with every site and keeps booking local. **Download .zip**
+file that shares its rate quote with every site and keeps booking local. **Run Generated
+Action** runs any of the page's actions with arguments you can edit, or with ones the library
+refuses. **Download .zip**
 hands you the scaffold with the library in one ready-to-unzip file (7 files, 8 with the
 bridge), written by a dependency-free store-mode ZIP encoder.
 
@@ -120,9 +136,10 @@ networks built with the skill's builder (0 errors, 0 warnings on both), the temp
 grounding and partner rules, a two-agent BeaconGrid network where a clerk alone holds the
 irreversible pin, and BYOK through the runtime (Otari, OpenRouter, OpenAI, Anthropic). The
 registry, prober, comparison, benchmark, wire trace, 3-origin suite, ledger, playground
-generator and ZIP writer are DOM-free modules, so 160 `node:test` tests drive the same code
-the page runs, against the real runtime registry, the runtime's own bridge client and the
-real site files. Web Crypto does every hash and signature; no third-party script loads.
+generator, action runner and ZIP writer are DOM-free modules, so 180 `node:test` tests drive
+the same code the page runs, against the real runtime registry, the runtime's own bridge
+client and the real site files. Web Crypto does every hash and signature; no third-party
+script loads.
 
 ### Challenges we ran into
 
@@ -177,5 +194,6 @@ guards plus a read-only pre-check on every irreversible action; a drop-in
 `signManifestAttestation()` / `verifyManifestAttestation()` so a site can prove who
 published its agent files; and `generateAgenticScaffold()`, which writes the `.hocon`,
 `agent-manifest.json`, `site-actions.js` and `links.json` that pass `build_network.mjs` with
-0 errors and 0 warnings. Try it in BeaconGrid's agentify-dom tab, which also downloads a
-ready-to-run `.zip` of the site, or see Fieldcraft Optical, a full site built with it.
+0 errors and 0 warnings. Try it in BeaconGrid's agentify-dom tab, which runs each action with
+valid or refused arguments and downloads a ready-to-run `.zip` of the site, or see Fieldcraft
+Optical, a full site built with it.

@@ -502,13 +502,19 @@ body[data-tab="verifier"]:has(.verifier.suite-view) .journey { display: none; }
 .pg-log { flex: none; min-height: 56px; font-size: 11px; color: var(--ink-2); }
 
 .pg-output { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-.file-tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 8px 10px 0; border-bottom: 1px solid var(--line); flex: none; }
+/* The output sheet's two views, on a recessed switch: the generated files or the runner. */
+.pg-views { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 10px; padding: 8px 10px; border-bottom: 1px solid var(--line); flex: none; }
+.pg-switch { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--well); box-shadow: var(--shadow-well); }
+.pg-switch button { color: var(--muted); background: none; border: 1px solid transparent; border-radius: 7px; padding: 3px 12px; box-shadow: none; }
+.pg-switch button:hover { color: var(--ink); background: none; }
+.pg-switch button[aria-selected="true"] { color: var(--ink); background: var(--card); border-color: var(--line-strong); font-weight: 600; box-shadow: var(--shadow-control); }
+.pg-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.file-tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 10px 0; border-bottom: 1px solid var(--line); flex: none; }
 .file-tab { flex: none; font: 500 12px var(--sans); color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 6px 8px 8px; box-shadow: none; }
 .file-tab:hover { background: none; color: var(--ink); }
 .file-tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
 .file-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line-2); background: var(--sunk); flex: none; }
 .file-bar .mono { font-size: 11px; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
-.validate { display: flex; gap: 6px; align-items: center; flex: none; }
 .pill-button { display: inline-flex; align-items: center; gap: 6px; font: 500 11.5px var(--sans); padding: 3px 10px; border-radius: 999px; color: var(--muted); background: var(--card); border: 1px solid var(--line-strong); }
 .pill-button:hover { background: var(--card); }
 .pill-button .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
@@ -519,6 +525,35 @@ body[data-tab="verifier"]:has(.verifier.suite-view) .journey { display: none; }
 .pg-checks li { display: flex; gap: 8px; align-items: flex-start; }
 .pg-checks li.note { font-size: 11px; padding-left: 24px; }
 .output { flex: 1; min-height: 0; border: 0; border-radius: 0; background: var(--card); padding: 12px 14px; font-size: 11.5px; }
+/* The action runner: pick an action and a preset, compare schema and arguments, run it. */
+.pg-runner { gap: 8px; padding: 10px 12px; overflow: auto; }
+.pg-output:has(.pg-runner:not([hidden])) .pg-checks { max-height: 150px; overflow: auto; }
+.run-actions { display: grid; gap: 4px; max-height: 92px; overflow: auto; flex: none; padding: 1px; }
+.run-action { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 3px 8px; box-shadow: var(--shadow-control); }
+.run-action:hover { background: var(--card); border-color: #b8c1cc; }
+.run-action[aria-pressed="true"] { border-color: var(--ink); box-shadow: var(--shadow-raised); }
+.run-action code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 600; }
+.run-action .pg-scope { align-self: center; margin: 0; width: 62px; text-align: center; }
+.run-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: none; }
+.run-presets button[aria-pressed="true"], .run-guard[aria-pressed="true"] { color: #fff; background: var(--ink); border-color: var(--ink); }
+.run-presets button[aria-pressed="true"]:hover:not(:disabled), .run-guard[aria-pressed="true"]:hover { background: var(--ink); border-color: var(--ink); }
+.run-guards, .run-guards > span:last-child { display: flex; align-items: center; gap: 4px; font-size: 11.5px; }
+.run-guards { margin-left: auto; }
+.run-guards > .muted { margin-right: 2px; }
+.run-guard { font: 500 11px var(--mono); padding: 1px 8px; border-radius: 999px; color: var(--ink); background: var(--card); border: 1px solid var(--line-strong); }
+.run-guard:hover { background: var(--card); border-color: #9aa4b2; }
+#pg-run-note { margin: -2px 0 0; min-height: 32px; font-size: 11.5px; line-height: 1.4; flex: none; }
+.run-io { flex: 1 1 0; min-height: 190px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.run-pane { display: flex; flex-direction: column; gap: 4px; min-height: 0; }
+.run-label { font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.run-schema, .run-args { flex: 1; min-height: 0; font-size: 10.5px; line-height: 1.5; }
+.run-args { resize: none; background: var(--card); font-size: 11px; }
+.run-go { display: flex; align-items: center; gap: 10px; flex: none; }
+.run-go .link { margin-left: auto; }
+.run-result { display: grid; gap: 5px; flex: none; }
+.run-result p { margin: 0; }
+.run-result-head { display: flex; align-items: center; gap: 8px; }
+.run-result .code { max-height: 124px; font-size: 10.5px; line-height: 1.5; }
 .file-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--sunk); flex: none; }
 .file-foot .small { min-width: 0; font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }
 .file-foot .buttons { flex: none; flex-wrap: nowrap; }
@@ -596,6 +631,7 @@ body > dialog button { margin-right: 8px; }
 @media (max-width: 1180px) {
   .playground { grid-template-columns: minmax(0, 1fr) 440px; }
   .pg-cols { grid-template-columns: 1fr; }
+  .pg-switch button { padding-inline: 8px; }
 }
 @media (max-width: 1100px) {
   .journey-lead { display: none; }
@@ -633,4 +669,6 @@ body > dialog button { margin-right: 8px; }
   .assistant-panels { grid-template-columns: 1fr; }
   #agent-app.ns-composed-app [data-ns-slot="chat"] { height: 480px; }
   .pg-output { min-height: 520px; }
+  .run-io { grid-template-columns: minmax(0, 1fr); flex: none; }
+  .run-schema, .run-args { min-height: 180px; }
 }

@@ -1,11 +1,13 @@
 // The agentify-dom playground: edit HTML with data-oaw-* attributes, try the actions in a
-// live widget that runs on the real library, and copy the files build_network.mjs needs.
+// live widget and the action runner, both on the real library, and copy the files
+// build_network.mjs needs.
 //
 // The edited HTML is parsed with DOMParser and never enters the live page. The widget is
 // rebuilt from the scanned action specs with createElement, attributes and textContent.
-import { VERSION, createDomAgent, readPageFacts, scanDeclarativeActions } from "./lib/agentify-dom.js";
+import { VERSION, readPageFacts, scanDeclarativeActions } from "./lib/agentify-dom.js";
 import { trustedHtml } from "./runtime/trusted-types.js";
 import { badge, h } from "./page-ui.js";
+import { guardsFor, jsonLines, liveAgent, refusalArgs, runAction, validArgs } from "./action-runner.js";
 import { LIB_PATH, TEMPLATES, isActionName, scaffoldChecks, scaffoldFiles, zipName } from "./playground-core.js";
 import { zipStore } from "./zip-store.js";
 
@@ -67,6 +69,12 @@ export class Playground {
   static checks = [];
   static agent = null;
   static actions = [];
+  /** The live agent and its actions, shared by the widget and the action runner. */
+  static live = { agent: null, entries: [] };
+  /** Irreversible actions the runner gave a demo total(), so the total guard can be tried. */
+  static priced = new Set();
+  /** The runner's selected action, its last preset and guard, and the schema they were for. */
+  static runner = { action: null, preset: "valid", guard: null, schema: "" };
   /** The site name the current files were generated for. */
   static site = "";
   static libBytes = null;
@@ -84,6 +92,7 @@ export class Playground {
     document.querySelector("#pg-download").addEventListener("click", () => Playground.download(Playground.current, Playground.files[Playground.current]));
     document.querySelector("#pg-download-all").addEventListener("click", () => Playground.download("agentify-scaffold.json", JSON.stringify({ generator: `agentify-dom ${VERSION}`, files: Playground.files }, null, 2)));
     document.querySelector("#pg-download-zip").addEventListener("click", Playground.downloadZip);
+    Playground.setupRunner();
     Playground.library().then((bytes) => {
       document.querySelector("#pg-lib").textContent = `agentify-dom ${VERSION} · ${bytes.byteLength.toLocaleString("en-US")} B · 0 deps`;
       document.querySelector("#pg-lib").title = `${bytes.byteLength.toLocaleString("en-US")} bytes, zero-dependency ES module, as served to this page`;
@@ -99,8 +108,10 @@ export class Playground {
     document.querySelector("#pg-offers").value = template.offers;
     document.querySelector("#pg-log").textContent = "Submit a form above.";
     for (const pill of document.querySelectorAll("#pg-templates .pg-template")) pill.setAttribute("aria-pressed", String(pill.dataset.template === template.id));
+    Playground.priced.clear();
+    Playground.runner = { action: null, preset: "valid", guard: null, schema: "" };
     Playground.update();
-    for (const id of ["#pg-html", "#pg-file", ".pg-live"]) document.querySelector(id).scrollTop = 0;
+    for (const id of ["#pg-html", "#pg-file", ".pg-live", "#pg-run-view"]) document.querySelector(id).scrollTop = 0;
   }
 
   /** Read the HTML, rebuild the widget, regenerate the files and check them. */
@@ -133,9 +144,19 @@ export class Playground {
       }
     } else status.textContent = "No data-oaw-action found. Add data-oaw-action=\"name\" to a form.";
     document.querySelector("#pg-download-zip").disabled = !Object.keys(Playground.files).length;
-    Playground.renderWidget(actions, Playground.shared);
-    Playground.runChecks(actions);
+    Playground.rebuild();
     Playground.renderFiles();
+  }
+
+  /** A new live agent for the current actions, then the widget, checks and runner on it. */
+  static rebuild() {
+    Playground.renderWidget(Playground.actions, Playground.shared);
+    Playground.runChecks(Playground.actions);
+    Playground.renderRunner();
+  }
+
+  static showVersion() {
+    for (const id of ["#pg-version", "#pg-run-version"]) document.querySelector(id).textContent = `version ${Playground.agent.version}`;
   }
 
   /** One card per action, bound with createDomAgent + bindForms; handlers echo their arguments. */
@@ -150,17 +171,16 @@ export class Playground {
         shared.length ? h("span", { class: `pg-scope mono ${shared.includes(a.name) ? "shared" : ""}` }, shared.includes(a.name) ? '⇄ every site · callerOrigins ["*"]' : "local-only · not on the bridge") : null,
         a.description ? h("p", { class: "pg-card-desc" }, a.description) : null,
         fields.length ? h("div", { class: "pg-fields" }, fields) : null,
-        h("div", { class: "pg-card-foot" }, h("button", { type: "submit", class: a.effect === "read" ? "secondary small" : "small" }, label.slice(0, 40)), a.effect === "irreversible" ? h("span", { class: "muted small" }, "sends expectedVersion") : null),
+        h("div", { class: "pg-card-foot" }, h("button", { type: "submit", class: a.effect === "read" ? "secondary small" : "small" }, label.slice(0, 40)), a.effect === "irreversible" ? h("span", { class: "muted small" }, Playground.priced.has(a.name) ? "sends expectedVersion and expectedTotalCents" : "sends expectedVersion") : null),
       );
     });
     widget.replaceChildren(...(cards.length ? cards : [h("p", { class: "muted small" }, "No actions yet.")]));
     const calls = new Map();
-    const handlers = Object.fromEntries(actions.map((a) => [a.name, (args) => { calls.set(a.name, args); return { demo: true, received: args }; }]));
-    Playground.agent = createDomAgent({ root: widget, handlers, state: { name: "get_page_state", description: "Read the widget's version." } });
-    const showVersion = () => { document.querySelector("#pg-version").textContent = `version ${Playground.agent.version}`; };
-    showVersion();
+    Playground.live = liveAgent(actions, { priced: Playground.priced, onRun: (name, args) => calls.set(name, args) });
+    Playground.agent = Playground.live.agent;
+    Playground.showVersion();
     Playground.agent.bindForms(widget, (name, result) => {
-      showVersion();
+      Playground.showVersion();
       const args = calls.get(name);
       calls.delete(name);
       log.textContent = result.ok
@@ -189,6 +209,145 @@ export class Playground {
     Playground.runChecks(Playground.actions);
     list.hidden = !list.hidden;
     document.querySelector("#pg-validate").setAttribute("aria-expanded", String(!list.hidden));
+  }
+
+  // ---- Run Generated Action ----
+  static setupRunner() {
+    const tabs = [...document.querySelectorAll("#pg-views [role=tab]")];
+    for (const tab of tabs) {
+      tab.addEventListener("click", () => Playground.showView(tab.dataset.view));
+      tab.addEventListener("keydown", (event) => {
+        if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+        const next = tabs.find((t) => t !== tab);
+        next.focus();
+        Playground.showView(next.dataset.view);
+      });
+    }
+    document.querySelector("#pg-run-valid").addEventListener("click", () => Playground.applyPreset("valid"));
+    // The page's most telling refusal: a stale version for a change, a broken input for a read.
+    document.querySelector("#pg-run-invalid").addEventListener("click", () => {
+      const entry = Playground.selectedEntry();
+      if (!entry) return;
+      const guards = guardsFor(entry);
+      Playground.applyPreset(guards.includes(Playground.runner.guard) ? Playground.runner.guard : guards.includes("version") ? "version" : "schema");
+    });
+    document.querySelector("#pg-run-unprice").addEventListener("click", () => {
+      Playground.priced.delete(Playground.runner.action);
+      Playground.runner.guard = null;
+      Playground.rebuild();
+    });
+    document.querySelector("#pg-run-args").addEventListener("input", () => {
+      Playground.runner.preset = "edited";
+      document.querySelector("#pg-run-note").textContent = "Edited by you. Run Action shows what agentify-dom answers.";
+      Playground.markPreset();
+    });
+    document.querySelector("#pg-run-button").addEventListener("click", Playground.runSelected);
+  }
+
+  static showView(view) {
+    for (const tab of document.querySelectorAll("#pg-views [role=tab]")) {
+      const on = tab.dataset.view === view;
+      tab.setAttribute("aria-selected", String(on));
+      tab.tabIndex = on ? 0 : -1;
+      document.getElementById(tab.getAttribute("aria-controls")).hidden = !on;
+    }
+    document.querySelector("#pg-download").hidden = view !== "files"; // it saves the open file
+  }
+
+  static selectedEntry() {
+    return Playground.live.entries.find((entry) => entry.name === Playground.runner.action) || null;
+  }
+
+  static selectAction(name) {
+    Object.assign(Playground.runner, { action: name, guard: null });
+    Playground.renderRunner();
+  }
+
+  /** Every action in the HTML, the selected one's schema, and its arguments. */
+  static renderRunner() {
+    const state = Playground.runner;
+    const { entries } = Playground.live;
+    if (!entries.some((entry) => entry.name === state.action)) state.action = entries[0]?.name || null;
+    const entry = Playground.selectedEntry();
+    const list = document.querySelector("#pg-run-actions");
+    list.replaceChildren(...(entries.length ? entries.map((e) => {
+      const shared = Playground.shared.includes(e.name);
+      return h("button", { type: "button", class: "run-action", "data-run-action": e.name, "aria-pressed": String(e === entry), on: { click: () => Playground.selectAction(e.name) } },
+        h("code", {}, e.name),
+        badge(`effect-${e.effect}`, e.effect),
+        h("span", { class: `pg-scope mono ${shared ? "shared" : ""}`, title: shared ? 'Shared with every site in bridge/bridge-actions.js, callerOrigins ["*"]' : "Only this page can run it" }, shared ? "⇄ bridge" : "local"));
+    }) : [h("p", { class: "muted small" }, "No data-oaw-action found. Add one to a form in Page HTML.")]));
+    for (const id of ["#pg-run-button", "#pg-run-valid", "#pg-run-invalid", "#pg-run-args"]) document.querySelector(id).disabled = !entry;
+    document.querySelector("#pg-run-schema").replaceChildren(highlight(entry ? jsonLines(entry.schema) : "", "json"));
+    document.querySelector("#pg-run-unprice").hidden = !entry?.price;
+    Playground.clearResult();
+    document.querySelector("#pg-run-guards").parentElement.hidden = !entry;
+    document.querySelector("#pg-run-guards").replaceChildren(...(entry ? guardsFor(entry) : []).map((guard) => h("button", { type: "button", class: "run-guard", "data-guard": guard, "aria-pressed": "false", title: guard === "total" && !entry.price ? "Adds a demo total() to this action first" : `Fill arguments the ${guard} guard refuses`, on: { click: () => Playground.applyPreset(guard) } }, guard)));
+    // Hand-edited arguments stay while the schema does. A preset is filled again, because a
+    // rebuilt agent starts at version 0.
+    const schema = entry ? JSON.stringify([entry.name, entry.schema]) : "";
+    const same = schema === state.schema;
+    state.schema = schema;
+    if (same && state.preset === "edited") return Playground.markPreset();
+    if (entry) return Playground.applyPreset(same ? state.preset : "valid");
+    document.querySelector("#pg-run-args").value = "";
+    document.querySelector("#pg-run-note").textContent = "";
+    Playground.markPreset();
+  }
+
+  static clearResult() {
+    document.querySelector("#pg-run-result").replaceChildren(...(Playground.selectedEntry() ? [h("p", { class: "muted small" }, "Press Run Action to see what agentify-dom returns.")] : []));
+  }
+
+  /** Fill the arguments with a call agentify-dom accepts, or one that trips a guard. */
+  static applyPreset(preset) {
+    let entry = Playground.selectedEntry();
+    if (!entry) return;
+    if (preset === "total" && !entry.price) {
+      Playground.priced.add(entry.name);
+      Playground.rebuild(); // the schema now requires expectedTotalCents
+      entry = Playground.selectedEntry();
+    }
+    const { version } = Playground.agent;
+    const made = preset === "valid" ? { args: validArgs(entry, { version }) } : refusalArgs(entry, preset, { version });
+    if (!made) return;
+    Playground.runner.preset = preset;
+    if (preset !== "valid") Playground.runner.guard = preset;
+    document.querySelector("#pg-run-args").value = JSON.stringify(made.args, null, 2);
+    const price = entry.price ? ` Demo total(): ${entry.price.formula}, in this runner only.` : "";
+    document.querySelector("#pg-run-note").textContent = `${preset === "valid" ? `Valid at version ${version}.` : `Should be refused: ${made.why}.`}${price}`;
+    Playground.clearResult();
+    Playground.markPreset();
+  }
+
+  static markPreset() {
+    const preset = Playground.selectedEntry() ? Playground.runner.preset : "none";
+    document.querySelector("#pg-run-valid").setAttribute("aria-pressed", String(preset === "valid"));
+    document.querySelector("#pg-run-invalid").setAttribute("aria-pressed", String(["schema", "version", "total"].includes(preset)));
+    for (const button of document.querySelectorAll("#pg-run-guards button")) button.setAttribute("aria-pressed", String(button.dataset.guard === preset));
+  }
+
+  /** Run the arguments through the action's page method and print what comes back. */
+  static async runSelected() {
+    const entry = Playground.selectedEntry();
+    if (!entry) return;
+    const outcome = await runAction(Playground.agent, entry, document.querySelector("#pg-run-args").value);
+    Playground.showVersion();
+    const [tone, label] = {
+      ok: ["ok", "ok"],
+      refused: ["tier-partial", `refused · ${outcome.guard} guard`],
+      "not-sent": ["bad", "not sent"],
+      threw: ["bad", "threw"],
+    }[outcome.status];
+    const note = outcome.status !== "ok" ? `nothing ran · version ${outcome.version}`
+      : entry.effect === "read" ? `ran · version ${outcome.version}`
+        : entry.effect === "write" ? `ran · now version ${outcome.version}`
+          : `ran · now version ${outcome.version}, so these arguments are stale`;
+    const result = document.querySelector("#pg-run-result");
+    result.replaceChildren(
+      h("div", { class: "run-result-head" }, badge(tone, label), h("span", { class: "muted small" }, note)),
+      h("pre", { class: "code", tabindex: "0" }, outcome.result ? highlight(jsonLines(outcome.result), "json") : outcome.reason));
+    result.scrollIntoView({ block: "nearest" });
   }
 
   static renderFiles() {

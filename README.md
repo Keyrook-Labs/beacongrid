@@ -23,12 +23,11 @@ Below BeaconGrid's tabs, a four-step **trust workflow** ribbon (select peer → 
 probe → test-call bridge → pin signed receipt) shows where the focused peer stands and jumps to
 each step. It steps aside while two peers are compared.
 
-## New in v1.7
+## New in v1.8
 
-- **[Live Wire Trace](#live-wire-trace):** every bridge call BeaconGrid's page makes now shows its `postMessage` session: caller origin → target origin, `action`, `params`, `roundTripMs`, `status` and the redacted request and response frames.
-- **[Verify 3-Origin Suite](#3-origin-ecosystem-suite):** one click (or `?suite=3origin`) probes BeaconGrid, Fieldcraft Optical and HarborQuote, calls a shared read on each bridge, and scores them side by side, with a redacted **Export Suite Audit (.md)**.
-- **Export Audit on the passport card:** **Export Audit (.md)** and **(.json)** now sit on the Directory's Trust Passport, not only in the Verifier.
-- **Safe rebuilds:** `npm run build:pages` keeps Fieldcraft Optical's attestation byte for byte while its signed files, origins and key are unchanged, so the deployed copy stays in step.
+- **[Run Generated Action](#run-generated-action):** in the **agentify-dom** tab, pick any action read from the page HTML, see the JSON Schema agentify-dom generates, and run it with valid arguments or with ones that trip its schema, version or total guard.
+- **[3-Origin Suite proof](#3-origin-ecosystem-suite):** a screenshot of the hosted suite with all three origins verified and their wire traces open.
+- **From v1.7:** the [Live Wire Trace](#live-wire-trace), **Verify 3-Origin Suite** (`?suite=3origin`) with **Export Suite Audit (.md)**, **Export Audit (.md / .json)** on the passport card, and rebuilds that keep Fieldcraft Optical's attestation byte for byte.
 - **From v1.6 and v1.5:** hosted `partner-config.js` parity, the Trust Audit export, [Compare Live Peers](#compare-two-live-peers), the [3-call bridge benchmark](#bridge-latency-benchmark) and [Download .zip](#playground-templates).
 
 ![BeaconGrid directory: the ecosystem strip with Verify 3-Origin Suite, and Fieldcraft Optical's live Trust Passport with Export Audit, the 3-call benchmark and the Live Wire Trace to fieldcraft-optical.pages.dev](docs_dev/screenshot-beacongrid.png)
@@ -85,6 +84,10 @@ trace for each site.
 | Review | Read and scored, with something from Verified missing, and the row says what |
 | Failed | The site could not be read, its attestation fails, or its bridge did not answer the live read |
 
+![The hosted 3-Origin Suite: BeaconGrid, Fieldcraft Optical and HarborQuote each 100/100 Attested and Verified, their ECDSA P-256 attestations and shared reads, Export Suite Audit, and a live wire trace per origin](docs_dev/screenshot-suite.png)
+
+Captured on `keyrook-labs.github.io/beacongrid/?suite=3origin`.
+
 **Export Suite Audit (.md)** saves `beacongrid-suite-audit-3origin.md`: the verdict,
 scorecard, live calls, digests, key fingerprints and any check below full marks, redacted
 and with everything from a probed site escaped.
@@ -101,8 +104,9 @@ the row reads **Review**. The model is in `site/suite.js` (no DOM, tested in Nod
 
 ## Playground templates
 
-The **agentify-dom** tab starts from one of three marked-up pages. Each generates the files
-`build_network.mjs` needs, runs its forms on the real library and shows 8 structural checks.
+The **agentify-dom** tab starts from one of three marked-up pages, or any HTML you type over
+them. Each generates the files `build_network.mjs` needs, runs its forms and actions on the
+real library and shows 8 structural checks.
 The Node tests also run all three through the official builder, with 0 errors and 0 warnings.
 
 | Template | Actions | Shared with other sites |
@@ -120,7 +124,35 @@ and `site.js`, and uncomment that script tag in `index.html`.
 `site/zip-store.js` writes the archive (store mode, IEEE CRC-32, local and central directory
 headers); the tests check it with `unzip -t` and Python's `zipfile`.
 
-![agentify-dom playground with the Export Freight Desk template, its generated bridge and the saved .zip](docs_dev/screenshot-playground.png)
+### Run Generated Action
+
+The switch above the generated files opens a tester for every action read from the current
+page HTML. Each row shows the action's effect (`read`, `write` or `irreversible`) and whether
+it is on the **bridge** or **local**. For the selected action you get the `inputSchema` that
+agentify-dom generates, the arguments as editable JSON, and **Run Action**, which calls the
+action's page method and prints exactly what comes back.
+
+- **Valid args** fills arguments from the schema and the markup's own `value="…"`, plus the
+  current `expectedVersion` on an irreversible action.
+- **Test Invalid / Refusal** fills arguments agentify-dom refuses, and says why. Pick the
+  guard beside it:
+
+| Guard | What the preset sends | What agentify-dom answers |
+| --- | --- | --- |
+| schema | one broken rule: a number past its limit, an unlisted option, a missing or unknown field | `weightKg must be between 1 and 20000.` |
+| version (irreversible) | an `expectedVersion` that is not the page's | `Stale version: the page is at version 1. Read it again.` |
+| total (irreversible) | an `expectedTotalCents` that is not `total()` | `The total is now $1225.00, not $1220.00.` |
+
+`data-oaw-*` markup cannot carry a price, so choosing **total** adds a demo `total()`
+($25.00, plus $1.00 per unit of the action's first number) to that action, in the runner and
+the live widget only. The downloaded files have none; a real site passes its own `total()`,
+as Fieldcraft Optical does.
+
+The live widget and the runner share one agent, so a booking made in either moves the same
+version. Handlers only echo their arguments. The logic is in `site/action-runner.js` (no
+DOM, tested in Node on the shipped library).
+
+![agentify-dom playground with the Export Freight Desk template: Run Generated Action refusing a stale total on book_shipment, and the saved .zip](docs_dev/screenshot-playground.png)
 
 ## Claim check: download and print
 
@@ -222,7 +254,7 @@ Node 22 or newer. From this folder:
 npm install            # esbuild only, to minify agentify-dom (dev dependency)
 npm run build:networks # build agentify-dom, run the official builder on both sites, sign both
 npm run serve          # BeaconGrid http://127.0.0.1:8082 · Fieldcraft http://localhost:8083
-npm test               # 160 node:test tests
+npm test               # 180 node:test tests
 npm run verify         # library check + builder --check on both sites + tests
 ```
 
@@ -279,6 +311,7 @@ site/                      BeaconGrid (network: beacongrid)
   bridge/bridge-actions.js the 2 reads shared with every site
   playground.js            agentify-dom playground
   playground-core.js       its 3 templates, generated files and 8 checks (no DOM)
+  action-runner.js         Run Generated Action: the live agent, argument presets, one run (no DOM)
   walkthrough.js           the deterministic walkthrough
   site.js                  mounts the runtime; pin dialog after the read-only check
   beacongrid.hocon         source of truth for beacongrid.network.json

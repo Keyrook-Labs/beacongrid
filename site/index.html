@@ -135,7 +135,7 @@
           <div class="pg-intro">
             <div>
               <h2>agentify-dom playground</h2>
-              <p class="muted">Mark up any form with <code>data-oaw-*</code> attributes. The widget runs on the real library; the files are what <code>build_network.mjs</code> needs.</p>
+              <p class="muted">Mark up any form with <code>data-oaw-*</code> attributes. The widget and the action runner use the real library; the files are what <code>build_network.mjs</code> needs.</p>
             </div>
             <span class="lib-pill mono" id="pg-lib" title="packages/agentify-dom/agentify-dom.js, as served to this page">agentify-dom</span>
           </div>
@@ -162,16 +162,47 @@
           </div>
         </div>
         <div class="sheet pg-output">
-          <div class="file-tabs" role="tablist" aria-label="Generated files" id="pg-file-tabs"></div>
-          <div class="file-bar">
-            <span class="mono muted" id="pg-file-meta"></span>
-            <span class="validate">
-              <button type="button" class="pill-button" id="pg-validate" aria-expanded="false" aria-controls="pg-checks"><span class="dot"></span><span id="pg-validate-text">Validate scaffold</span></button>
-              <button type="button" class="secondary small" id="pg-copy">Copy</button>
-            </span>
+          <div class="pg-views">
+            <div class="pg-switch" role="tablist" aria-label="What the page HTML generates" id="pg-views">
+              <button type="button" role="tab" id="pg-view-files" data-view="files" aria-controls="pg-files-view" aria-selected="true">Generated files</button>
+              <button type="button" role="tab" id="pg-view-run" data-view="run" aria-controls="pg-run-view" aria-selected="false" tabindex="-1">Run Generated Action</button>
+            </div>
+            <button type="button" class="pill-button" id="pg-validate" aria-expanded="false" aria-controls="pg-checks"><span class="dot"></span><span id="pg-validate-text">Validate scaffold</span></button>
           </div>
           <ul class="pg-checks" id="pg-checks" hidden></ul>
-          <pre class="code output" id="pg-file" tabindex="0"></pre>
+          <div class="pg-view" id="pg-files-view" role="tabpanel" aria-labelledby="pg-view-files">
+            <div class="file-tabs" role="tablist" aria-label="Generated files" id="pg-file-tabs"></div>
+            <div class="file-bar">
+              <span class="mono muted" id="pg-file-meta"></span>
+              <button type="button" class="secondary small" id="pg-copy">Copy</button>
+            </div>
+            <pre class="code output" id="pg-file" tabindex="0"></pre>
+          </div>
+          <div class="pg-view pg-runner" id="pg-run-view" role="tabpanel" aria-labelledby="pg-view-run" hidden>
+            <div class="run-actions" id="pg-run-actions" role="group" aria-label="Actions read from the page HTML"></div>
+            <div class="run-presets">
+              <button type="button" class="secondary small" id="pg-run-valid" aria-pressed="false">Valid args</button>
+              <button type="button" class="secondary small" id="pg-run-invalid" aria-pressed="false">Test Invalid / Refusal</button>
+              <span class="run-guards" role="group" aria-label="Guard to trip"><span class="muted">Guard</span><span id="pg-run-guards"></span></span>
+            </div>
+            <p class="muted" id="pg-run-note"></p>
+            <div class="run-io">
+              <div class="run-pane">
+                <span class="run-label">Generated JSON Schema</span>
+                <pre class="code run-schema" id="pg-run-schema" tabindex="0" aria-label="JSON Schema of the selected action"></pre>
+              </div>
+              <div class="run-pane">
+                <label class="run-label" for="pg-run-args">Arguments (JSON)</label>
+                <textarea class="run-args" id="pg-run-args" spellcheck="false" aria-describedby="pg-run-note"></textarea>
+              </div>
+            </div>
+            <div class="run-go">
+              <button type="button" id="pg-run-button">Run Action</button>
+              <span class="mono muted small" id="pg-run-version">version 0</span>
+              <button type="button" class="link" id="pg-run-unprice" hidden>Remove total()</button>
+            </div>
+            <div class="run-result" id="pg-run-result" aria-live="polite"></div>
+          </div>
           <div class="file-foot">
             <span class="muted small" id="pg-foot-note" role="status" title="node build_network.mjs &lt;site&gt;.hocon --manifest agent-manifest.json">Official check: <code>build_network.mjs --check</code></span>
             <span class="buttons"><button type="button" class="secondary small" id="pg-download">Download</button><button type="button" class="secondary small" id="pg-download-all">Download all</button><button type="button" class="small" id="pg-download-zip" title="Every generated file plus lib/agentify-dom.js, ready to unzip">Download .zip</button></span>
