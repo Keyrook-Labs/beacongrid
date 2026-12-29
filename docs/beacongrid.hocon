@@ -38,7 +38,7 @@
     # the front agent's "tools". This URL works only on this machine: npm run build:pages
     # puts the hosted Fieldcraft Optical URL here, in "tools" and in allowed_peers.
     "link_labels": {
-        "https://fieldcraft-optical.pages.dev/fieldcraft": "Fieldcraft Optical"
+        "http://localhost:8083/fieldcraft": "Fieldcraft Optical"
     },
 
     "commondefs": {
@@ -117,7 +117,7 @@ How to work:
                 "website_probe_agent_site",
                 "website_preview_trust_pin",
                 "pin_clerk",
-                "https://fieldcraft-optical.pages.dev/fieldcraft"
+                "http://localhost:8083/fieldcraft"
             ]
         },
         {

@@ -244,7 +244,15 @@ export class TrustLedger {
     this.queue = Promise.resolve();
   }
 
-  get version() { return this.receipts.length; }
+  sync() {
+    const stored = this.store.load();
+    if (Array.isArray(stored) && (stored.length > this.receipts.length || (stored.length === this.receipts.length && stored.length > 0 && stored[stored.length - 1]?.receiptSha256 !== this.receipts[this.receipts.length - 1]?.receiptSha256))) {
+      this.receipts = stored;
+    }
+    return this.receipts;
+  }
+
+  get version() { return this.sync().length; }
 
   async fingerprint() {
     return keyFingerprint(await publicJwk((await this.key.pair()).publicKey));
@@ -252,19 +260,22 @@ export class TrustLedger {
 
   /** The newest receipt for a base: a pin, or a revocation. */
   latestFor(base) {
+    this.sync();
     for (let i = this.receipts.length - 1; i >= 0; i--) if (this.receipts[i].payload.base === base) return this.receipts[i];
     return null;
   }
 
   activePins() {
+    this.sync();
     const latest = new Map();
     for (const receipt of this.receipts) latest.set(receipt.payload.base, receipt);
     return [...latest.values()].filter((r) => r.payload.kind === "pin");
   }
 
   /**
-   * Sign and store one receipt. Writes take turns, so calls made together cannot take the
-   * same seq or chain to the same receipt. A failed write does not hold up the next one.
+   * Sign and store one receipt. Writes take turns both within this tab and across tabs
+   * (reloading from storage under a Web Lock when available), so a stale tab cannot
+   * overwrite a newer receipt or erase another tab's pinned publisher key.
    *
    * :param fields: The receipt's own payload fields.
    * :param expectedVersion: Optional. Write only if the ledger is still at this version when
@@ -272,7 +283,16 @@ export class TrustLedger {
    * :return: The receipt, or null when the ledger had moved on.
    */
   append(fields, expectedVersion) {
-    const turn = this.queue.then(() => (expectedVersion === undefined || expectedVersion === this.version ? this.write(fields) : null));
+    const run = async () => {
+      const exec = async () => {
+        this.sync();
+        if (expectedVersion !== undefined && expectedVersion !== this.receipts.length) return null;
+        return this.write(fields);
+      };
+      const locks = globalThis.navigator?.locks;
+      return locks?.request ? locks.request("beacongrid-trust-ledger", exec) : exec();
+    };
+    const turn = this.queue.then(run);
     this.queue = turn.catch(() => {});
     return turn;
   }
@@ -318,6 +338,7 @@ export class TrustRegistry {
     this.now = now;
     this.diagnostics = [];
     this.passports = new Map();
+    this.lastPreview = new Map();
     this.listeners = new Set();
   }
 
@@ -482,6 +503,7 @@ export class TrustRegistry {
       ...(acknowledged ? { keyChangeAcknowledged: true } : {}),
     };
     if (blockers.length) return { ok: false, field: "url", reason: `Cannot pin: ${blockers.join(" ")}`, blockers, ...summary };
+    this.lastPreview.set(summary.base, { version: summary.version, manifestSha256: summary.manifestSha256, publisherKeyFingerprint });
     return { ok: true, ...summary, wouldSign: "An ECDSA P-256 receipt in this browser's Trusted Peers Ledger, binding the site to this manifest digest and publisher key." };
   }
 
@@ -494,12 +516,16 @@ export class TrustRegistry {
    * :return: The receipt summary, or {ok: false, field, reason}.
    */
   async commit({ url, expectedVersion, expectedManifestSha256, expectedPublisherKeyFingerprint, acknowledgeKeyChange } = {}) {
+    const prior = this.lastPreview.get(normalizeBase(url));
     const check = await this.preview({ url, acknowledgeKeyChange });
     const moved = () => ({ ok: false, field: "expectedVersion", reason: `The ledger changed since the preview: version ${this.version}, not ${expectedVersion}. Run the preview again.`, version: this.version });
     if (expectedVersion !== this.version) return moved();
     if (check.manifestSha256 && check.manifestSha256 !== expectedManifestSha256) return { ok: false, field: "expectedManifestSha256", reason: `The manifest changed since the preview: it is now sha256 ${check.manifestSha256}. Run the preview again and show the visitor the new digest.`, manifestSha256: check.manifestSha256, version: this.version };
     if (!check.ok) return check;
-    if (expectedPublisherKeyFingerprint !== undefined && check.publisherKeyFingerprint !== expectedPublisherKeyFingerprint) return { ok: false, field: "expectedPublisherKeyFingerprint", reason: "The publisher key changed since the preview. Run the preview again and show the visitor the new key.", version: this.version };
+    const boundKey = expectedPublisherKeyFingerprint !== undefined
+      ? expectedPublisherKeyFingerprint
+      : (prior && prior.version === expectedVersion && prior.manifestSha256 === expectedManifestSha256 ? prior.publisherKeyFingerprint : undefined);
+    if (boundKey !== undefined && check.publisherKeyFingerprint !== boundKey) return { ok: false, field: "expectedPublisherKeyFingerprint", reason: "The publisher key changed since the preview. Run the preview again and show the visitor the new key.", version: this.version };
     const receipt = await this.ledger.append({
       kind: "pin",
       base: check.base,

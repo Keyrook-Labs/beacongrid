@@ -93,6 +93,9 @@ export class AssistantMount {
     if (!preview.ok) return { refusal: preview.reason };
     if (preview.version !== args.expectedVersion) return { refusal: `The ledger changed: version ${preview.version}, not ${args.expectedVersion}. Run website_preview_trust_pin again.` };
     if (preview.manifestSha256 !== args.expectedManifestSha256) return { refusal: `The manifest changed: it is now sha256 ${preview.manifestSha256}. Run website_preview_trust_pin again.` };
+    // Bind the exact publisher key shown in the confirmation dialog so a key swap between
+    // confirmation and commit is refused even on a first-time pin.
+    args.expectedPublisherKeyFingerprint = preview.publisherKeyFingerprint;
     const { BeaconUI } = await import("./page-ui.js");
     return { ...BeaconUI.pinDialogContent(preview, args, item.origin), ...AssistantMount.DIALOGS[item.action] };
   }

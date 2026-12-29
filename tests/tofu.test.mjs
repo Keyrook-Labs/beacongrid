@@ -266,3 +266,57 @@ test("the trust workflow's pin step fails while the pinned key does not hold", a
   await rogue.serve(override);
   assert.deepEqual([(await step()).status, (await step()).note], ["failed", "Publisher key changed"]);
 });
+
+test("v2.0.1: agent commit without explicit key still refuses a first-pin publisher key swap", async () => {
+  const { override, registry } = setup();
+  const [acme, rogue] = [await publisher(), await publisher()];
+  await acme.serve(override);
+  const preview = await registry.preview({ url: FIELDCRAFT });
+  assert.equal(preview.ok, true);
+  await rogue.serve(override);
+  // Agent schema passes url, expectedVersion, expectedManifestSha256 only.
+  const result = await registry.commit({ url: FIELDCRAFT, expectedVersion: preview.version, expectedManifestSha256: preview.manifestSha256 });
+  assert.deepEqual([result.ok, result.field], [false, "expectedPublisherKeyFingerprint"]);
+  assert.equal(registry.ledger.receipts.length, 0);
+});
+
+test("v2.0.1: cross-tab ledger write prevents a stale tab from overwriting a newer pin", async () => {
+  const shared = {
+    data: [],
+    load() { return structuredClone(this.data); },
+    save(rows) { this.data = structuredClone(rows); },
+  };
+  const { TrustLedger, LedgerKey } = await import("../site/registry-core.js");
+  const key = new LedgerKey({ persist: false });
+  const tabA = new TrustLedger({ store: shared, key });
+  const tabB = new TrustLedger({ store: shared, key });
+  const r1 = await tabB.append({ kind: "pin", base: FIELDCRAFT, origin: "http://127.0.0.1:8083", manifestSha256: "a".repeat(64), publisherKeyFingerprint: "sha256:" + "1".repeat(64), at: "2026-12-29T00:00:00.000Z" }, 0);
+  assert.equal(r1.payload.seq, 1);
+  // Tab A still thought version was 0 — must sync, refuse, and keep Tab B's receipt intact.
+  const stale = await tabA.append({ kind: "pin", base: "https://other.example/", origin: "https://other.example", manifestSha256: "b".repeat(64), publisherKeyFingerprint: null, at: "2026-12-29T00:00:01.000Z" }, 0);
+  assert.equal(stale, null);
+  assert.equal(shared.data.length, 1);
+  assert.equal(shared.data[0].payload.base, FIELDCRAFT);
+  assert.equal(tabA.version, 1);
+});
+
+test("v2.0.1: Suite row, summary and Markdown audit fail when a pinned site swaps its publisher key", async () => {
+  const { suiteRow, suiteSummary, suiteReport, suiteMarkdown } = await import("../site/suite.js");
+  const { override, registry, live, pin } = setup();
+  const [acme, rogue] = [await publisher(), await publisher()];
+  await acme.serve(override);
+  await pin();
+  await rogue.serve(override);
+  const passport = await live();
+  const cont = registry.continuity(passport);
+  const trace = { targetOrigin: passport.origin, callerOrigin: passport.callerOrigin, calls: [{ action: "list_calibration_services", params: {}, roundTripMs: 4, status: "ok" }] };
+  const row = suiteRow({ id: "fieldcraft", name: "Fieldcraft Optical", url: FIELDCRAFT }, passport, trace, null, cont);
+  assert.equal(row.status, "failed");
+  assert.match(row.reason, /PUBLISHER KEY CHANGED/);
+  assert.equal(suiteSummary([row]).verified, 0);
+  assert.equal(suiteSummary([row]).failed, 1);
+  const report = suiteReport({ results: [{ target: { id: "fieldcraft", name: "Fieldcraft Optical", url: FIELDCRAFT }, passport, trace, continuity: cont, row }] });
+  const md = suiteMarkdown(report);
+  assert.match(md, /\*\*Failed\*\*.*PUBLISHER KEY CHANGED/);
+  assert.match(md, /Key continuity \(TOFU\).*PUBLISHER KEY CHANGED/);
+});

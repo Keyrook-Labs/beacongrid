@@ -51,7 +51,7 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
  * :param trace: The wire trace of the live read, or null when there was no read to call.
  * :param error: Why the probe or the call threw, or null.
  */
-export function suiteRow(target, passport, trace = null, error = null) {
+export function suiteRow(target, passport, trace = null, error = null, continuity = null) {
   const bridge = passport?.bridge;
   const actions = bridge?.status === "connected" ? bridge.actions : [];
   const reads = actions.filter((a) => a.effect === "read").map((a) => a.name);
@@ -64,6 +64,7 @@ export function suiteRow(target, passport, trace = null, error = null) {
   if (!passport?.ok) failures.push(error || passport?.reason || "The site could not be probed.");
   else {
     if (passport.tier === "tampered") failures.push("The publisher attestation fails.");
+    if (continuity?.blocks) failures.push(`${continuity.label}: ${continuity.detail}`);
     if (bridge?.status === "unavailable") failures.push(`The action bridge did not answer: ${bridge.reason}`);
     if (reads.length && call?.status !== "ok") {
       const why = error || call?.error || trace?.error;
@@ -95,6 +96,7 @@ export function suiteRow(target, passport, trace = null, error = null) {
     reads,
     changes,
     call: call ? { action: call.action, params: call.params, roundTripMs: call.roundTripMs, status: call.status } : null,
+    continuity: continuity ? { status: continuity.status, label: continuity.label, detail: continuity.detail, blocks: Boolean(continuity.blocks) } : null,
     status: failures.length ? "failed" : shortfalls.length ? "review" : "verified",
     reason: [...failures, ...shortfalls].join(" ") || "Attested on its own origin, live read answered, no writes shared.",
   };
@@ -127,7 +129,7 @@ export function suiteSummary(rows) {
  *   trace; onResult(result, index)}.
  * :return: [{target, passport, trace, row}] in the targets' order.
  */
-export function runSuite(targets, { probe, call, onResult = () => {} }) {
+export function runSuite(targets, { probe, call, continuity = null, onResult = () => {} }) {
   return Promise.all(targets.map(async (target, index) => {
     let passport = null;
     let trace = null;
@@ -139,7 +141,8 @@ export function runSuite(targets, { probe, call, onResult = () => {} }) {
     } catch (failure) {
       error = String(failure?.message || failure);
     }
-    const result = { target, passport, trace, row: suiteRow(target, passport, trace, error) };
+    const cont = passport && continuity ? continuity(passport) : null;
+    const result = { target, passport, trace, continuity: cont, row: suiteRow(target, passport, trace, error, cont) };
     onResult(result, index);
     return result;
   }));
@@ -163,7 +166,7 @@ export function suiteReport({ results, declared = [], home = PUBLIC_HOME }) {
     summary: suiteSummary(results.map((r) => r.row)),
     sites: results.map((r, i) => ({
       ...r.row,
-      audit: r.passport ? auditTarget(r.passport, declared[i], null, home) : null,
+      audit: r.passport ? auditTarget(r.passport, declared[i], null, home, r.continuity ?? null) : null,
       wire: r.trace ? traceSummary(r.trace) : null,
     })),
     permalink: link.href,
@@ -187,6 +190,7 @@ function siteDetail(site) {
     ["URL", mdUrl(t.url)],
     ["Manifest SHA-256 pin", t.manifestSha256 ? mdCode(t.manifestSha256) : "not read"],
     ["Publisher key SHA-256 (ECDSA P-256)", t.attestation.publisherKeySha256 ? mdCode(t.attestation.publisherKeySha256) : "none"],
+    ...(t.keyContinuity ? [["Key continuity (TOFU)", t.keyContinuity.blocker ? `**${mdText(t.keyContinuity.verdict)}**` : mdText(t.keyContinuity.verdict)]] : []),
     ["Attested files", `${t.attestation.attestedFiles} (${t.attestation.matchingFiles} match)`],
     ["callerOrigins scope", `${mdScope(t.bridge.callerOrigins.scope)}. ${mdScope(t.bridge.callerOrigins.detail)}`],
     ["Checks below full marks", short.length ? short.map((c) => `${mdText(c.label)} (${c.points}/${c.maxPoints}): ${mdText(c.detail)}`).join(" ") : `none of ${t.checks.length}`],

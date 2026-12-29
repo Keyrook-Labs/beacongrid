@@ -1386,6 +1386,7 @@ export class BeaconUI {
         return compact.base ? BeaconUI.registry.passportFor(compact.base) : null;
       },
       call: async (bridgeUrl, read) => (await BeaconUI.tracedCall(bridgeUrl, read.name, sampleArgs(read.inputSchema))).trace,
+      continuity: (passport) => (passport ? BeaconUI.registry.continuity(passport) : null),
       onResult: (result, i) => {
         if (result.row.call) BeaconUI.noteCall(result.passport.base, result.row.call.action, result.row.call.status === "ok");
         if (run === BeaconUI.suiteRun) view.show(result, i);
