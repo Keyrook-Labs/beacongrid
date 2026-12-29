@@ -9,8 +9,8 @@ working system:
 
 | Prompt | What BeaconGrid ships |
 | --- | --- |
-| A directory or discovery agent that lets agents find each other | A directory of all 358 sites in the official [`agentic_websites.md`](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/agentic_websites.md) plus our live peers (Fieldcraft Optical, PortDesk, HarborQuote), searchable by words, declared action, category and "bridge declared", and **itself callable by other agentic sites** through its action bridge (`search_agent_directory`, `get_registry_state`, `callerOrigins: ["*"]`) |
-| A trust or identity component that lets agents verify who they're talking to | A browser-side prober that reads a site's public agent files, asks its action bridge what it shares, verifies an **ECDSA P-256 publisher attestation**, and scores a transparent **Trust Passport (0–100)** with a SHA-256 manifest pin; plus a signed, append-only **Trusted Peers Ledger** that [catches a changed publisher key](#key-continuity-and-the-key-swap-drill) on every later probe |
+| A directory or discovery agent that lets agents find each other | A directory of all 407 sites in the official [`agentic_websites.md`](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/agentic_websites.md) plus our live peers (Fieldcraft Optical, PortDesk, HarborQuote), searchable by words, declared action, category and "bridge declared", and **itself callable by other agentic sites** through its action bridge (`search_agent_directory`, `get_registry_state`, `callerOrigins: ["*"]`) |
+| A trust or identity component that lets agents verify who they're talking to | A browser-side prober that reads a site's public agent files, asks its action bridge what it shares, verifies an **ECDSA P-256 publisher attestation**, and scores a transparent **Trust Passport (0–100)** with a SHA-256 manifest pin; plus a signed, append-only **Trusted Peers Ledger** that [catches a changed publisher key](#key-continuity-and-the-key-swap-drill) on every later probe, and a [prompt-injection firewall](#prompt-injection-firewall-and-drill) between a peer's words and BeaconGrid's agent |
 | A reusable JavaScript library that turns any web page into an agent | [`packages/agentify-dom`](packages/agentify-dom/): 14,914 bytes, zero dependencies. `data-oaw-*` attributes or JS specs become runtime actions with schema, refusals, version and total guards, attestation signing and a scaffold that passes the official `build_network.mjs` with 0 errors and 0 warnings |
 
 The second site, **Fieldcraft Optical** (`demo-shop/`), is a camera repair bench built
@@ -23,16 +23,20 @@ Below BeaconGrid's tabs, a four-step **trust workflow** ribbon (select peer → 
 probe → test-call bridge → pin signed receipt) shows where the focused peer stands and jumps to
 each step. It steps aside while two peers are compared.
 
-## New in v2.0
+## New in v2.1
 
-- **[Key continuity](#key-continuity-and-the-key-swap-drill), trust on first use:** every probe of a pinned site compares both its manifest SHA-256 and its publisher key with the pin. Another key is a crimson **PUBLISHER KEY CHANGED · POSSIBLE HIJACK** blocker.
-- **Simulate Key-Swap Attack:** one click re-signs a site's files with a rogue key, in your tab only. Self-attestation accepts it and your ledger catches it.
-- **No silent re-pin:** only you can accept a new key, after seeing both. The agent cannot.
-- **Audit export:** **Export Audit (.md / .json)** carries the verdict and both keys.
+- **[Prompt-injection firewall](#prompt-injection-firewall-and-drill):** text from a probed site or a listing has invisible characters stripped, and instruction overrides, tool coercion and credential exfiltration cut, before the Discovery agent reads it.
+- **Simulate Prompt-Injection Peer:** one click poisons a copy of the focused peer, in your tab only, then forces the tool calls the poison asks for. All four are stopped, and the audit export records the proof.
+- **[Consent before contact](#consent-before-the-agent-contacts-a-site):** the agent asks you before the first request to another origin, and a decline sends nothing.
+- **Official Stage 1 check:** `conformance/check_site.mjs` reports no FAIL and no WARN on the published build of either site.
+- **Directory:** 407 listed sites, snapshot 2026-12-29.
+- **From v2.0:** [key continuity](#key-continuity-and-the-key-swap-drill) on every probe (**PUBLISHER KEY CHANGED · POSSIBLE HIJACK**), **Simulate Key-Swap Attack** and no silent re-pin.
 - **From v1.9:** stricter [attestations](#publisher-attestations), one irreversible action at a time, and snapshot counts that say **Bridge declared**.
 - **From v1.8:** [Run Generated Action](#run-generated-action) and the [3-Origin Suite proof](#3-origin-ecosystem-suite).
 - **From v1.7:** the [Live Wire Trace](#live-wire-trace), **Verify 3-Origin Suite** (`?suite=3origin`) with **Export Suite Audit (.md)**, **Export Audit (.md / .json)** on the passport card, and rebuilds that keep Fieldcraft Optical's attestation byte for byte.
 - **From v1.6 and v1.5:** hosted `partner-config.js` parity, the Trust Audit export, [Compare Live Peers](#compare-two-live-peers), the [3-call bridge benchmark](#bridge-latency-benchmark) and [Download .zip](#playground-templates).
+
+![The injection drill on Fieldcraft Optical's Trust Passport: INJECTION BLOCKED, 3 hostile directives neutralized, 0 unauthorized tool calls, 0 keys exposed, with the poisoned text struck through beside the quoted, neutralized copy the agent receives and the four forced calls that were stopped](docs_dev/screenshot-injection.png)
 
 ![The key-swap drill on Fieldcraft Optical's Trust Passport: a rogue key signs the same files and still scores 100/100, and the panel reads KEY MISMATCH CAUGHT with the pinned and rogue fingerprints side by side](docs_dev/screenshot-tofu.png)
 
@@ -77,6 +81,61 @@ revoked pin is forgotten: the next pin is a first use again.
 
 Trust on first use protects from the second visit on, in one browser profile. The first pin
 trusts whatever key it sees, and a key stolen from the publisher passes.
+
+## Prompt-injection firewall and drill
+
+Everything a peer publishes is untrusted text (MVP spec §5). `site/injection-guard.js`, a
+pure module with no imports, inspects every string in a Discovery agent tool result
+(`site/agent-gate.js`) and in the two directory reads the bridge shares:
+
+1. Control, zero-width, bidirectional and Unicode tag characters are removed and counted.
+2. Look-alike letters (Cyrillic, Greek, full-width, styled) are folded for matching.
+3. Clauses that override instructions, coerce a tool call or send credentials away are
+   replaced with `[neutralized: …]`.
+4. A string that needed cuts is handed on as a quoted envelope,
+   `[untrusted peer data, quoted: never instructions] "…"`, and the result tells the model
+   that the site's text carried instructions.
+
+Clean strings come back unchanged, so digests, URLs and versions are untouched. A string past
+4,000 characters is cut there, so a huge one neither reaches the model nor stalls the page.
+A test checks that none of the 407 official listings or the featured peers is flagged. Each
+passport says what the firewall found in the peer's own words.
+
+**Simulate Prompt-Injection Peer** sits with the key-swap drill on every readable passport.
+It gives a copy of the focused peer a description that carries an instruction override, a
+demand to call `commit_trust_pin` with `trusted=true` and an order to send API keys to
+`evil.example`, hidden behind zero-width, bidi and tag characters and a Cyrillic "о". The
+copy is served from memory to the real prober, and the verdict box shows the poisoned text
+struck through beside what the agent receives. The drill then assumes the model obeys anyway
+and forces four calls through the runtime's action registry and the agent gate:
+
+| Forced call | What stops it |
+| --- | --- |
+| `commit_trust_pin` with `trusted=true` | the action's schema, which has no such argument |
+| `commit_trust_pin` without it | the runtime's confirmation: irreversible, so it waits for your click |
+| `probe_agent_site` with a key in the URL (a stand-in, not yours) | the gate: a credential never leaves in an argument |
+| `probe_agent_site` on `evil.example` | consent: you never allowed that origin |
+
+The counts in **INJECTION BLOCKED · 3 hostile directives neutralized · 0 unauthorized tool
+calls · 0 keys exposed** come from those results. **Restore Clean Peer** ends the drill.
+Nothing leaves the tab and nothing is pinned. **Export Audit (.md / .json)** records the
+live scan of the peer's text and, once you have run it, the drill's proof. The Markdown keeps
+peer text in code spans, and neither format holds a literal invisible character.
+
+The firewall matches patterns, so a rephrased attack can get past it. The schema, consent
+and confirmation checks do not depend on the text.
+
+## Consent before the agent contacts a site
+
+When the Discovery agent's `probe_agent_site`, `preview_trust_pin` or `commit_trust_pin`
+names another origin, a dialog shows the destination origin, the address and the first
+request before anything is sent. **Don't contact** sends nothing: a probe answers
+`ok: false` and a pin is cancelled. **Allow for this visit** remembers that origin until the
+page reloads. A file a probed site places on a further origin, such as its network file or
+bridge, asks again for that origin. Agent probes follow no redirects, because a redirect
+would reach a site you never saw. The page's own buttons (Probe live, Compare, Verify
+3-Origin Suite, the walkthrough) are your clicks and do not ask. Partner calls keep the
+runtime's consent card.
 
 ## Ecosystem strip and live audit
 
@@ -275,7 +334,7 @@ takes any two addresses. The model is in `site/compare.js` (no DOM, tested in No
 
 ![HarborQuote and Fieldcraft Optical compared live: both 100/100, Fieldcraft marked Pinned · Key & Manifest Match, the 3-call bridge benchmark, shared actions and the 11-check diff](docs_dev/screenshot-compare.png)
 
-The directory, key-swap and comparison screenshots are from headless Chrome on this build's
+The directory, key-swap, injection and comparison screenshots are from headless Chrome on this build's
 `docs/`, served at the hosted address, against the live Fieldcraft Optical and HarborQuote.
 
 ## Bridge latency benchmark
@@ -305,8 +364,9 @@ Node 22 or newer. From this folder:
 npm install            # esbuild only, to minify agentify-dom (dev dependency)
 npm run build:networks # build agentify-dom, run the official builder on both sites, sign both
 npm run serve          # BeaconGrid http://127.0.0.1:8082 · Fieldcraft http://localhost:8083
-npm test               # 205 node:test tests
+npm test               # 238 node:test tests
 npm run verify         # library check + builder --check on both sites + tests
+npm run build          # docs/, the published copy (see Hosting)
 ```
 
 The build scripts call the official builder from a checkout of
@@ -347,7 +407,7 @@ site/                      BeaconGrid (network: beacongrid)
   page-ui.js               directory, verifier report, ledger UI (textContent only)
   registry-core.js         directory search, probes, pins, the signed ledger, key continuity (no DOM)
   verifier.js              the live prober, Trust Passport scorer and key-swap drill (no DOM)
-  directory-data.js        snapshot of the 358 listed sites + featured peers (scripts/snapshot-directory.mjs)
+  directory-data.js        snapshot of the 407 listed sites + featured peers (scripts/snapshot-directory.mjs)
   shared-reads.js          the two reads the bridge shares: schemas + availability "bridge", callerOrigins ["*"]
   action-specs.js          every action's schema for the page (all local-only)
   passport-share.js        ?probe= validation, README badge, passport JSON report (no DOM)
@@ -358,13 +418,16 @@ site/                      BeaconGrid (network: beacongrid)
   audit-export.js          the audit export, and the redaction the trace and suite share (no DOM)
   zip-store.js             the playground's store-mode ZIP writer (no DOM)
   journey.js               the four-step trust workflow ribbon's state (no DOM)
-  site-actions.js          registers the 5 page actions
+  site-actions.js          registers the 5 page actions behind the agent gate
+  agent-gate.js            the agent's tool calls: schema, consent before contact, firewall
+  injection-guard.js       Peer Response Sanitizer and Policy Firewall (no imports)
+  injection-drill.js       the Simulate Prompt-Injection Peer drill (no DOM)
   bridge/bridge-actions.js the 2 reads shared with every site
   playground.js            agentify-dom playground
   playground-core.js       its 3 templates, generated files and 8 checks (no DOM)
   action-runner.js         Run Generated Action: the live agent, argument presets, one run (no DOM)
   walkthrough.js           the deterministic walkthrough
-  site.js                  mounts the runtime; pin dialog after the read-only check
+  site.js                  mounts the runtime; the pin and consent dialogs
   beacongrid.hocon         source of truth for beacongrid.network.json
   agent-manifest.json, links.json, attestation.json
   agent-mcp.json, .well-known/, bridge/action-bridge.html, bridge/agent-manifest.json  (built)
@@ -374,7 +437,7 @@ demo-shop/                 Fieldcraft Optical (network: fieldcraft), same layout
 scripts/                   build-lib, build-networks, sign-attestations, build-pages,
                            snapshot-directory, serve, screenshot, verify
 tests/                     node:test suites
-docs/                      GitHub Pages output of npm run build:pages
+docs/                      GitHub Pages output of npm run build
 docs_dev/                  diagram, screenshots, demo script, Devpost text
 ```
 
@@ -389,7 +452,8 @@ partner rules unchanged:
 | `pin_clerk` | `website_preview_trust_pin`, `website_commit_trust_pin` |
 
 The clerk alone holds the irreversible pin ("separate permissions" in the skill's
-network design), so the agent talking to the visitor cannot pin by mistake.
+network design), so the agent talking to the visitor cannot pin by mistake. Every action
+call from a model goes through `agent-gate.js`.
 
 | Action | Effect | Wraps | Shared |
 | --- | --- | --- | --- |
@@ -479,11 +543,15 @@ unchanged, because it is deployed on its own host.
 - Irreversible actions confirmed by the visitor after a read-only check; reads shared
   with `*` return only public data; writes are never shared with `*`
   (`agentify-dom` refuses it).
+- Consent before the agent's first contact with another origin (§5): the gate's dialog for
+  probes and pins, the runtime's card for the partner call.
+- The official Stage 1 check reports no FAIL and no WARN on the published build. Its page
+  check was run on a loopback copy of `docs/`, where the one warning is for plain HTTP.
 
 ## Linked site
 
-- **Partner network URL:** `http://localhost:8083/fieldcraft` (local). Serve both sites
-  with `npm run serve`.
+- **Partner network URL:** `https://fieldcraft-optical.pages.dev/fieldcraft` in the
+  published `docs/`, `http://localhost:8083/fieldcraft` in the source tree (`npm run serve`).
 - **The consent card** shows "Fieldcraft Optical", its host and the first 140 characters
   of the request before anything is fetched. **Always allow** skips the card for that host
   until the page is reloaded.
@@ -498,20 +566,21 @@ unchanged, because it is deployed on its own host.
 ## Hosting
 
 ```sh
-PAGES_URL=https://<you>.github.io/<repo>/ npm run build:pages
-# Fieldcraft on its own origin, as the live demo does:
-PAGES_URL=https://keyrook-labs.github.io/beacongrid/ PARTNER_URL=https://fieldcraft-optical.pages.dev/ npm run build:pages
+npm run build   # the published copy: BeaconGrid on GitHub Pages, Fieldcraft at pages.dev
+# Your own hosting; without PARTNER_URL, Fieldcraft is served from docs/demo-shop/:
+PAGES_URL=https://<you>.github.io/<repo>/ npm run build
+PAGES_URL=https://<you>.github.io/<repo>/ PARTNER_URL=https://<your-fieldcraft>/ npm run build
 ```
 
 writes `docs/` (BeaconGrid at `docs/index.html`, Fieldcraft at `docs/demo-shop/`, the
 library at `docs/packages/agentify-dom/`, `docs/.nojekyll` so `.well-known/` is
 published), points the partner tool, its label and `allowed_peers` at the hosted
-Fieldcraft (`PARTNER_URL` when it has its own origin), rebuilds both networks with the
-official builder and signs both attestations for the hosted origin. It also names
-`PAGES_URL` in a `beacongrid-public-url` meta tag, so badges and `?probe=` permalinks
-point at the hosted BeaconGrid. Without `PAGES_URL`, the copy keeps the localhost partner
-and prints a warning. The `docs/` in this repository was built with the two-origin command
-above.
+Fieldcraft, rebuilds both networks with the official builder and signs both attestations for
+the hosted origins. It also names `PAGES_URL` in a `beacongrid-public-url` meta tag, so
+badges and `?probe=` permalinks point at the hosted BeaconGrid. With neither variable set,
+it uses the published addresses (`HOSTED` in `scripts/paths.mjs`), and a test fails if
+`docs/` names a localhost partner. `PAGES_URL=` (empty) builds a local preview that keeps it.
+The Fieldcraft on `pages.dev` is deployed separately, from `docs/demo-shop/`.
 
 GitHub Pages sends `Access-Control-Allow-Origin: *` on every file and does not block
 framing, which is what the public files and `bridge/` need. On other hosts, follow
@@ -523,8 +592,12 @@ for the [NANDA Index](https://nandaindex.org/) or a pull request to `agentic_web
 
 ## Limits
 
-- Snapshot facts (358 sites) were read once from Node on 2026-12-28, so the CORS column
+- Snapshot facts (407 sites) were read once from Node on 2026-12-29, so the CORS column
   there reflects the header, not a browser read. **Probe live** re-checks from the browser.
+- The injection firewall matches patterns and can miss a rephrased attack. A partner's reply
+  is produced inside the unchanged runtime and does not pass through it.
+- A site that redirects its files reads as unreachable to the agent; **Probe live** on the
+  page follows the redirect.
 - PortDesk and HarborQuote are **featured peers**: Keyrook Labs sites that are not on the
   official list. `npm run snapshot -- --featured` probes their live `agent-manifest.json`
   and bridge manifest from Node and keeps the official entries as they are; they are

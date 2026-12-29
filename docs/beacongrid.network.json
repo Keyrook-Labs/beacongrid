@@ -18,7 +18,7 @@
     "version": 1
   },
   "link_labels": {
-    "http://localhost:8083/fieldcraft": "Fieldcraft Optical"
+    "https://fieldcraft-optical.pages.dev/fieldcraft": "Fieldcraft Optical"
   },
   "commondefs": {
     "replacement_strings": {
@@ -54,7 +54,7 @@
         "website_probe_agent_site",
         "website_preview_trust_pin",
         "pin_clerk",
-        "http://localhost:8083/fieldcraft"
+        "https://fieldcraft-optical.pages.dev/fieldcraft"
       ]
     },
     {

@@ -80,20 +80,24 @@ export function normalizeTarget(input) {
 /**
  * Fetch one public file without credentials, and say exactly why it failed when it does.
  *
+ * :param options: {follow: false to refuse redirects, as agent probes do, so that only the
+ *   approved origin is contacted}.
  * :return: {ok, url, status, kind, bytes, text, cors, error}. kind is "ok", "http",
  *   "cors-blocked", "unreachable" or "timeout".
  */
-export async function fetchPublic(url, fetchImpl = globalThis.fetch) {
+export async function fetchPublic(url, fetchImpl = globalThis.fetch, { follow = true } = {}) {
   const controller = typeof AbortController === "function" ? new AbortController() : null;
   const timer = setTimeout(() => controller?.abort(), TIMEOUT_MS);
   try {
-    const response = await fetchImpl(url, { credentials: "omit", cache: "no-store", redirect: "follow", signal: controller?.signal });
+    const response = await fetchImpl(url, { credentials: "omit", cache: "no-store", redirect: follow ? "follow" : "error", signal: controller?.signal });
     const bytes = new Uint8Array(await response.arrayBuffer());
     const cors = response.headers?.get?.("access-control-allow-origin") ?? null;
     if (!response.ok) return { ok: false, url, status: response.status, kind: "http", cors, error: `HTTP ${response.status}` };
     return { ok: true, url: response.url || url, status: response.status, kind: "ok", bytes, text: new TextDecoder().decode(bytes), cors };
   } catch (error) {
     if (error?.name === "AbortError") return { ok: false, url, status: 0, kind: "timeout", error: `No answer within ${TIMEOUT_MS / 1000} s.` };
+    // The no-cors request below follows redirects, so an agent probe does not send it.
+    if (!follow) return { ok: false, url, status: 0, kind: "unreachable", error: "Could not read it: the host is down, sends no CORS header, or redirects. Agent probes follow no redirects; Probe live on the page tells which." };
     // A browser hides the reason for a failed cross-origin read. An opaque no-cors request
     // tells the two cases apart: it succeeds when the server answers but sends no CORS header.
     try {
@@ -174,16 +178,19 @@ export async function browserBridgeCall(bridgeUrl, name, args = {}, { timeoutMs 
  * Probe a site and build its Trust Passport.
  *
  * :param input: A site, manifest, network file or network URL.
- * :param options: {fetch, bridgeProbe, callerOrigin, now}.
+ * :param options: {fetch, bridgeProbe, callerOrigin, now, approve}. approve is for agent
+ *   probes (agent-gate.js): async (url) => boolean, asked before every file read and before
+ *   the bridge frame loads. A refused address is never requested, and redirects fail.
  * :return: The passport: files, digests, bridge catalog, attestation, checks, score, tier.
  */
-export async function probeSite(input, { fetch: fetchImpl = globalThis.fetch, bridgeProbe = browserBridgeProbe, callerOrigin = globalThis.location?.origin || "null", now = () => new Date() } = {}) {
+export async function probeSite(input, { fetch: fetchImpl = globalThis.fetch, bridgeProbe = browserBridgeProbe, callerOrigin = globalThis.location?.origin || "null", now = () => new Date(), approve = null } = {}) {
   const target = normalizeTarget(input);
   const passport = { input: String(input || ""), probedAt: now().toISOString(), callerOrigin, files: {}, checks: [], score: 0, tier: "unreachable", blockers: [] };
   if (!target.ok) return { ...passport, ok: false, reason: target.reason, checks: CHECKS.map((c) => ({ ...c, status: "fail", points: 0, detail: target.reason })), tierLabel: TIERS.unreachable, blockers: [target.reason] };
 
   const fetchFile = async (url) => {
-    const file = await fetchPublic(url, fetchImpl);
+    if (approve && !(await approve(url))) return { ok: false, url, status: 0, kind: "declined", error: `Not requested: the visitor did not allow contacting ${new URL(url).origin}.` };
+    const file = await fetchPublic(url, fetchImpl, { follow: !approve });
     if (file.ok) file.sha256 = await sha256Hex(file.bytes);
     return file;
   };
@@ -292,7 +299,7 @@ export async function probeSite(input, { fetch: fetchImpl = globalThis.fetch, br
   passport.declaredActions = Array.isArray(manifest.actions?.agentTools) ? manifest.actions.agentTools.slice(0, 40).map(String) : [];
   if (manifest.actions?.bridge) {
     const bridgeUrl = rel(manifest.actions.bridge);
-    const bridge = await bridgeProbe(bridgeUrl);
+    const bridge = approve && !(await approve(bridgeUrl)) ? { status: "unchecked", reason: `Not loaded: the visitor did not allow contacting ${new URL(bridgeUrl).origin}.` } : await bridgeProbe(bridgeUrl);
     passport.bridge = { url: bridgeUrl, ...bridge };
     if (bridge.status === "connected") {
       const writes = bridge.actions.filter((a) => a.effect !== "read");
@@ -319,6 +326,8 @@ export async function probeSite(input, { fetch: fetchImpl = globalThis.fetch, br
     const cache = { "agent-manifest.json": manifestFile, [networkPath]: networkFile, "links.json": linksFile, "agent-mcp.json": mcpFile };
     const read = async (path) => {
       if (typeof path !== "string" || path.includes("..") || /^[a-z]+:/i.test(path)) return null;
+      // "//host/x", with slashes or backslashes, would name another origin: signed files are the site's own.
+      if (!cache[path] && new URL(rel(path)).origin !== origin) return null;
       const file = cache[path] || (await fetchFile(rel(path)));
       return file?.ok ? file.bytes : null;
     };

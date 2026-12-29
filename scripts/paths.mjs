@@ -12,6 +12,9 @@ export const BUILDER = path.join(SKILL, "scripts", "build_network.mjs");
 export const REF_RUNTIME = path.join(SKILL, "runtime");
 export const HAS_REF = existsSync(BUILDER);
 
+/** Where the published build lives: BeaconGrid on GitHub Pages, Fieldcraft on its own origin. */
+export const HOSTED = Object.freeze({ pages: "https://keyrook-labs.github.io/beacongrid/", partner: "https://fieldcraft-optical.pages.dev/" });
+
 /** BeaconGrid's partner-config.js for a Fieldcraft Optical on its own origin. */
 export const partnerConfigModule = (base) => `// Fieldcraft Optical's own origin, written by the build or the dev server.\nexport const PARTNER_BASE = ${JSON.stringify(base)};\n`;
 

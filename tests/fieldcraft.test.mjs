@@ -86,7 +86,19 @@ test("the ticket total is the sum of each line's quote", async () => {
   assert.equal(refused.field, "rush");
   const state = agent.page.getState();
   assert.deepEqual([state.ticket.lineCount, state.ticket.totalCents, state.version], [2, 32130 + 9500, 2]);
-  assert.equal((await agent.page.remove_ticket_item({ lineId: "L9" })).field, "lineId");
+  assert.equal((await agent.page.adjust_ticket_line({ lineId: "L9", quantity: 0 })).field, "lineId");
+});
+
+test("adjusting a draft line changes its quantity, re-prices it, and 0 takes it off", async () => {
+  const { agent } = createFieldcraftAgent();
+  await agent.page.add_ticket_item({ serviceId: "sensor-clean", quantity: 1 });
+  await agent.page.add_ticket_item({ serviceId: "shutter-service", quantity: 1 });
+  const three = await agent.page.adjust_ticket_line({ lineId: "L1", quantity: 3 });
+  assert.deepEqual([three.ok, three.adjusted, three.ticket.totalCents], [true, { lineId: "L1", quantity: 3 }, 17550 + 9500]);
+  assert.equal((await agent.page.adjust_ticket_line({ lineId: "L1", quantity: 7 })).field, "quantity");
+  const gone = await agent.page.adjust_ticket_line({ lineId: "L1", quantity: 0 });
+  assert.deepEqual([gone.ticket.lineCount, gone.ticket.totalCents, agent.page.getState().version], [1, 9500, 4]);
+  assert.equal(agent.definitions().find((d) => d.name === "adjust_ticket_line").effect, "write");
 });
 
 test("reserving refuses stale versions, a changed total, an empty ticket and bad details", async () => {

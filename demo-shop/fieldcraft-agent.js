@@ -122,15 +122,19 @@ export function createFieldcraftAgent({ root, onConfirm, signer = new TicketSign
         return { added: { lineId: line.lineId, ...q, itemLabel: line.itemLabel }, ticket: stateReader().ticket };
       },
     },
-    remove_ticket_item: {
+    adjust_ticket_line: {
       effect: "write",
-      description: "Call it only when the visitor asks to remove a line from the draft job ticket. Takes a lineId from website_get_ticket_state. Returns the updated ticket and its new version.",
-      params: { lineId: { type: "string", maxLength: 8, required: true, description: "The line's id, such as L2, from website_get_ticket_state." } },
-      run: ({ lineId }) => {
+      description: "Call it only when the visitor asks to change how many items a draft ticket line covers, or to take the line off. Takes a lineId from website_get_ticket_state and the new quantity; 0 takes the line off the draft, and add_ticket_item can add it again. Reserves nothing. Returns the updated ticket and its new version, or ok false with a reason.",
+      params: {
+        lineId: { type: "string", maxLength: 8, required: true, description: "The line's id, such as L2, from website_get_ticket_state." },
+        quantity: { type: "integer", min: 0, max: RULES.maxQuantity, required: true, description: "The line's new quantity, or 0 to take it off the draft ticket." },
+      },
+      run: ({ lineId, quantity }) => {
         const index = ticket.lines.findIndex((line) => line.lineId === lineId);
         if (index < 0) return { ok: false, field: "lineId", reason: `There is no line ${lineId} on the ticket.` };
-        ticket.lines.splice(index, 1);
-        return { removed: lineId, ticket: stateReader().ticket };
+        if (quantity === 0) ticket.lines.splice(index, 1);
+        else ticket.lines[index] = { ...ticket.lines[index], quantity };
+        return { adjusted: { lineId, quantity }, ticket: stateReader().ticket };
       },
     },
     reserve_job_ticket: {
@@ -206,4 +210,4 @@ export function createFieldcraftAgent({ root, onConfirm, signer = new TicketSign
 }
 
 /** The action names the manifest lists in actions.agentTools, in its order. */
-export const AGENT_TOOLS = ["list_calibration_services", "estimate_turnaround", "get_ticket_state", "add_ticket_item", "remove_ticket_item", "reserve_job_ticket"];
+export const AGENT_TOOLS = ["list_calibration_services", "estimate_turnaround", "get_ticket_state", "add_ticket_item", "adjust_ticket_line", "reserve_job_ticket"];

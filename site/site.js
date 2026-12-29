@@ -1,10 +1,12 @@
 // Mounts the assistant inside the BeaconGrid page (from the skill's templates/site.js).
 // Load it with <script type="module" src="site.js"></script>.
+import { agentGate } from "./agent-gate.js";
 import { App } from "./app.js";
 
 /**
- * Boots the browser runtime in the Discovery agent tab, and gives commit_trust_pin its own
- * confirmation dialog, written for the visitor, after the action's read-only check.
+ * Boots the browser runtime in the Discovery agent tab, gives commit_trust_pin its own
+ * confirmation dialog, written for the visitor, after the action's read-only check, and
+ * gives the agent gate the dialog that asks before the agent contacts another origin.
  */
 export class AssistantMount {
   /**
@@ -25,6 +27,7 @@ export class AssistantMount {
   };
 
   static async start() {
+    agentGate.ask = AssistantMount.askContact;
     const status = document.querySelector("#assistant-status");
     const siteBase = new URL("./", import.meta.url).href;
     try {
@@ -34,6 +37,7 @@ export class AssistantMount {
         sandboxWorkerUrl: new URL("runtime/sandbox-worker.js", siteBase).href,
       });
       AssistantMount.engine = booted.engine;
+      AssistantMount.trackMessage(booted.engine);
       AssistantMount.defaultReview = booted.engine.onActionConfirm;
       booted.engine.onActionConfirm = AssistantMount.review;
       AssistantMount.defaultConsent = booted.engine.onConsent;
@@ -73,7 +77,7 @@ export class AssistantMount {
       const content = await AssistantMount.dialogContent(items[0]);
       if (content.refusal) throw new Error(content.refusal);
       const { BeaconUI } = await import("./page-ui.js");
-      confirmed = await BeaconUI.confirmDialog(content);
+      confirmed = content.declined ? false : await BeaconUI.confirmDialog(content);
     } else {
       confirmed = await AssistantMount.defaultReview(items);
     }
@@ -85,11 +89,14 @@ export class AssistantMount {
    * Work out the dialog for one action from its read-only check.
    *
    * :param item: The action waiting for confirmation.
-   * :return: The dialog content, or {refusal} when the site would refuse the call.
+   * :return: The dialog content, {declined: true} when the visitor did not allow contacting
+   *   the site, or {refusal} when the site would refuse the call.
    */
   static async dialogContent(item) {
     const args = item.arguments;
-    const preview = await App.page.preview_trust_pin({ url: args.url });
+    // Already inside the runtime's askVisitor, so the contact question is shown directly.
+    const preview = await agentGate.run("preview_trust_pin", { url: args.url }, App.page, { ask: AssistantMount.contactDialog });
+    if (preview.declined) return { declined: true };
     if (!preview.ok) return { refusal: preview.reason };
     if (preview.version !== args.expectedVersion) return { refusal: `The ledger changed: version ${preview.version}, not ${args.expectedVersion}. Run website_preview_trust_pin again.` };
     if (preview.manifestSha256 !== args.expectedManifestSha256) return { refusal: `The manifest changed: it is now sha256 ${preview.manifestSha256}. Run website_preview_trust_pin again.` };
@@ -98,6 +105,30 @@ export class AssistantMount {
     args.expectedPublisherKeyFingerprint = preview.publisherKeyFingerprint;
     const { BeaconUI } = await import("./page-ui.js");
     return { ...BeaconUI.pinDialogContent(preview, args, item.origin), ...AssistantMount.DIALOGS[item.action] };
+  }
+
+  /** Keep the running message's clock, so the time a visitor spends on this page's dialog is theirs. */
+  static trackMessage(engine) {
+    const makeCtx = engine._makeCtx?.bind(engine);
+    if (!makeCtx) return;
+    engine._makeCtx = (options) => {
+      if (options?.composition) AssistantMount.composition = options.composition;
+      return makeCtx(options);
+    };
+  }
+
+  /** The agent gate's question, for a tool the model is running: one visitor dialog at a time. */
+  static askContact(request) {
+    const engine = AssistantMount.engine;
+    const ask = () => AssistantMount.contactDialog(request);
+    return engine?.askVisitor ? engine.askVisitor(ask, AssistantMount.composition) : ask();
+  }
+
+  static async contactDialog(request) {
+    const { BeaconUI } = await import("./page-ui.js");
+    const allowed = await BeaconUI.confirmDialog(BeaconUI.contactDialogContent(request));
+    AssistantMount.keepFocusInChat();
+    return allowed;
   }
 
   static async consent(info) {

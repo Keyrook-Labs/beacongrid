@@ -9,7 +9,7 @@
     "http://localhost:8083",
     "http://127.0.0.1:8083"
   ],
-  "issuedAt": "2026-12-28T15:17:34.247Z",
+  "issuedAt": "2026-12-29T13:32:09.883Z",
   "publicKeyJwk": {
     "crv": "P-256",
     "kty": "EC",
@@ -20,7 +20,7 @@
   "subjects": [
     {
       "path": "agent-manifest.json",
-      "sha256": "b4467b4d3e47a5be4d78c741439cccb123d254946929e1b6283ac9526282070f"
+      "sha256": "818fb57740f2c0b42e2527f27cf1ec975b7a374bda30ce13cfa52c3595ff4a74"
     },
     {
       "path": "agent-mcp.json",
@@ -36,7 +36,7 @@
     },
     {
       "path": "fieldcraft.network.json",
-      "sha256": "59e3337e6a7a32626a564c7474b8156d8d5ea3c4a4236badc7c985ef985ec294"
+      "sha256": "397bb7d271e503fd95f7ad115aba5f4d2ad7a31005c781b90b6f8d89eea07318"
     },
     {
       "path": "links.json",
@@ -47,5 +47,5 @@
       "sha256": "49cd9434dbd4d8996ba9214dc8632c33fe3c385f94e0b50e4ea3b14a28c7d558"
     }
   ],
-  "signature": "yq6wBk6qUVn6evYQeb0jF4YvoMdp4xHW20wR9iEpRCJeEJpg5Yh2-M6QTg_JaXMPszdBdCfMYgxtIz7qbooSEw"
+  "signature": "rc8tbjh-ho1D3DVFCKGVvzDvGPsxgj5yeO0FB5aWun3j9f70a-HtGVPCTHl8OCfamZsZQ73VTVsvOh0-zE3SPA"
 }

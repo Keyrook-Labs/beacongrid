@@ -11,6 +11,7 @@
   "scripts": {
     "build:lib": "node scripts/build-lib.mjs",
     "build:networks": "node scripts/build-networks.mjs",
+    "build": "node scripts/build-pages.mjs",
     "build:pages": "node scripts/build-pages.mjs",
     "snapshot": "node scripts/snapshot-directory.mjs",
     "serve": "node scripts/serve.mjs",

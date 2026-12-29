@@ -285,7 +285,7 @@ export class App {
     const remove = el("button", "Remove", "link");
     remove.type = "button";
     remove.setAttribute("aria-label", `Remove line ${line.lineId}`);
-    remove.addEventListener("click", () => App.page.remove_ticket_item({ lineId: line.lineId }));
+    remove.addEventListener("click", () => App.page.adjust_ticket_line({ lineId: line.lineId, quantity: 0 }));
     const amount = el("span", null, "line-amount");
     amount.append(el("span", line.total, "mono"), remove);
     item.append(el("span", line.lineId, "line-id"), main, amount);

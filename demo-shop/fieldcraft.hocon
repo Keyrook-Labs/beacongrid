@@ -98,7 +98,7 @@ How to work:
                 "website_estimate_turnaround",
                 "website_get_ticket_state",
                 "website_add_ticket_item",
-                "website_remove_ticket_item",
+                "website_adjust_ticket_line",
                 "website_reserve_job_ticket"
             ]
         }

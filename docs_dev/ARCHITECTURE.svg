@@ -117,7 +117,7 @@
     <text x="806" y="466"><tspan>list_calibration_services</tspan><tspan x="985.5">read</tspan><tspan x="1025.5">* ⇄</tspan></text>
     <text x="806" y="484"><tspan>estimate_turnaround</tspan><tspan x="985.5">read</tspan><tspan x="1025.5">* ⇄</tspan></text>
     <text x="806" y="502"><tspan>get_ticket_state</tspan><tspan x="985.5">read</tspan></text>
-    <text x="806" y="520"><tspan>add / remove_ticket_item</tspan><tspan x="985.5">write</tspan></text>
+    <text x="806" y="520"><tspan>add / adjust_ticket_line</tspan><tspan x="985.5">write</tspan></text>
     <text x="806" y="538" fill="#b91c1c"><tspan>reserve_job_ticket</tspan><tspan x="939.0">irreversible</tspan></text>
   </g>
   <text x="806" y="562" font-size="11.5" fill="#374151">expectedVersion + expectedTotalCents guards, signed tickets</text>

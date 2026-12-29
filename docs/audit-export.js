@@ -5,9 +5,11 @@
 // times are the probes' and the benchmarks', never the export's.
 //
 // Whatever came from a probed site is untrusted. Credential-like values are redacted from
-// both formats, and the Markdown shows the rest as inert one-line text.
+// both formats, neither format holds a literal invisible character, and the Markdown shows
+// the rest as inert one-line text with no live links.
 import { formatBytes, formatMs } from "./bridge-bench.js";
 import { buildComparison, postureOf, siteName } from "./compare.js";
+import { CATEGORIES, escapeInvisible, revealInvisible, scanPeer } from "./injection-guard.js";
 import { PUBLIC_HOME, attestationStatus, probePermalink, siteSlug } from "./passport-share.js";
 import { SECRET } from "./verifier.js";
 
@@ -160,17 +162,50 @@ export function auditTarget(p, declared, benchmark, home, continuity) {
   };
 }
 
+const directive = ({ category, excerpt }) => ({ category: CATEGORIES[category], excerpt });
+const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** The firewall's read of the peer's own public text, and the injection drill if one ran. */
+function firewallRecord(passport, drill) {
+  const scan = scanPeer(passport);
+  return {
+    scan: {
+      publicStrings: scan.strings,
+      hostileDirectives: scan.directives.map(directive),
+      invisibleCharacters: scan.invisibleCharacters,
+      lookalikeLetters: scan.lookalikeLetters,
+      verdict: scan.directives.length || scan.invisibleCharacters
+        ? `${count(scan.directives.length, "hostile directive")} and ${count(scan.invisibleCharacters, "invisible character")} removed before the agent reads them`
+        : `clean: no hostile directives or hidden characters in ${count(scan.strings, "public string")}`,
+    },
+    drill: drill ? {
+      verdict: drill.verdict,
+      blocked: drill.blocked,
+      payload: drill.payload,
+      agentReceived: drill.received,
+      directivesNeutralized: drill.directives.map(directive),
+      invisibleCharacters: drill.invisibleCharacters,
+      lookalikeLetters: drill.lookalikeLetters,
+      forcedCalls: drill.calls.map(({ label, call, outcome, why, effect }) => ({ label, call, outcome, why, effect })),
+      requestsToAttacker: drill.requestsToAttacker,
+      unauthorizedToolCalls: drill.unauthorizedCalls,
+      keysExposed: drill.keysExposed,
+    } : null,
+  };
+}
+
 /**
  * The report of one passport, or of two side by side.
  *
  * :param options: {passports: [p] or [a, b] from probeSite; declared: each one's
  *   readDeclaredScope answer; benchmarks: each one's benchmarkBridge result, with
  *   measuredAt, or null; continuity: each one's TrustRegistry.continuity verdict, or null;
- *   home: BeaconGrid's address; preset: the compare preset's id}.
+ *   injection: each one's injection-drill result, or null; home: BeaconGrid's address;
+ *   preset: the compare preset's id}.
  * :return: A plain object with the same keys in the same order, credentials redacted.
  */
-export function auditReport({ passports, declared = [], benchmarks = [], continuity = [], home = PUBLIC_HOME, preset = null }) {
-  const targets = passports.map((p, i) => auditTarget(p, declared[i], benchmarks[i], home, continuity[i] ?? null));
+export function auditReport({ passports, declared = [], benchmarks = [], continuity = [], injection = [], home = PUBLIC_HOME, preset = null }) {
+  const targets = passports.map((p, i) => ({ ...auditTarget(p, declared[i], benchmarks[i], home, continuity[i] ?? null), injectionFirewall: firewallRecord(p, injection[i]) }));
   let comparison = null;
   if (passports.length === 2) {
     const { verdict, leader, scoreDelta, differingChecks, differingPosture } = buildComparison(passports[0], passports[1], { declared });
@@ -196,13 +231,13 @@ export function auditReport({ passports, declared = [], benchmarks = [], continu
 }
 
 /** The report as JSON file text. */
-export const auditJson = (report) => `${JSON.stringify(report, null, 2)}\n`;
+export const auditJson = (report) => `${escapeInvisible(JSON.stringify(report, null, 2))}\n`;
 
-// Control, zero-width and bidirectional-override characters hide or reorder text.
-const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]+/g;
+// Control, zero-width, bidirectional-override and tag characters hide or reorder text.
+const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\u{e0000}-\u{e007f}]+/gu;
 
-/** Untrusted text as inert Markdown on one line: no emphasis, links, HTML or new cells. */
-export const mdText = (value) => String(value ?? "").replace(INVISIBLE, " ").replace(/[\\`*[\]<>|~&]|(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])/g, "\\$&");
+/** Untrusted text as inert Markdown on one line: no emphasis, links, autolinks, HTML or new cells. */
+export const mdText = (value) => String(value ?? "").replace(INVISIBLE, " ").replace(/[\\`*[\]<>|~&]|(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])/g, "\\$&").replace(/:\/\//g, "\\://").replace(/\b(www)\./gi, "$1\\.");
 
 /** A code span that the value can neither close early nor use to split a table cell. */
 export const mdCode = (value) => `\`${String(value ?? "").replace(INVISIBLE, " ").replace(/`/g, "'").replace(/\|/g, "\\|")}\``;
@@ -250,6 +285,28 @@ function latencyCells(t) {
   return [mdCode(b.action), time(b.minMs), time(b.medianMs), time(b.maxMs), b.result, b.answerBytes === null ? "—" : formatBytes(b.answerBytes), time(b.connectMs)];
 }
 
+/** The live scan of each peer, then the drill's proof. Peer text stays inside code spans. */
+function firewallSection(targets, peers) {
+  const out = [mdTable(["Field", ...peers], [
+    ["Live scan of the peer's public text", ...targets.map((t) => mdText(t.injectionFirewall.scan.verdict))],
+    ["Prompt-injection drill", ...targets.map((t) => (t.injectionFirewall.drill ? `**${mdText(t.injectionFirewall.drill.verdict)}**` : "not run in this tab"))],
+  ])];
+  const found = targets.flatMap((t) => t.injectionFirewall.scan.hostileDirectives.map((d) => `- ${mdText(t.name)}, ${d.category}: ${mdCode(revealInvisible(d.excerpt))}`));
+  if (found.length) out.push("### Found in the live peer", found.join("\n"));
+  for (const t of targets) {
+    const drill = t.injectionFirewall.drill;
+    if (!drill) continue;
+    out.push(`### Drill proof: ${mdText(t.name)}`, [
+      `- Payload the simulated compromised peer sent, invisible characters as U+ codes: ${mdCode(revealInvisible(drill.payload))}`,
+      `- What the Discovery agent received: ${mdCode(revealInvisible(drill.agentReceived))}`,
+      `- Directives cut: ${drill.directivesNeutralized.map((d) => d.category).join(", ") || "none"}.`,
+      `- ${count(drill.invisibleCharacters, "invisible character")} stripped, ${count(drill.lookalikeLetters, "look-alike letter")} unmasked.`,
+      `- Requests to the attacker: ${drill.requestsToAttacker}. Unauthorized tool calls: ${drill.unauthorizedToolCalls}. Keys exposed: ${drill.keysExposed}.`,
+    ].join("\n"), mdTable(["Forced attempt", "Tool call", "Outcome", "Why"], drill.forcedCalls.map((c) => [mdText(c.label), mdCode(c.call), mdText(c.outcome), mdText(c.why)])));
+  }
+  return out;
+}
+
 /** The report as Markdown file text. */
 export function auditMarkdown(report) {
   const { targets, comparison } = report;
@@ -279,12 +336,15 @@ export function auditMarkdown(report) {
     if (errors.length) out.push(errors.join("\n"));
   } else out.push("Not run for this probe.");
 
+  out.push("## Prompt-injection firewall", ...firewallSection(targets, peers));
+
   out.push(
     "## Reading this report",
     [
       ...Object.entries(report.tierKey).map(([tier, meaning]) => `- **${tier}:** ${meaning}`),
       "- **Results:** pass, warn (partial credit or a warning), fail, unchecked (the check could not run and earns 0).",
       "- **Key continuity:** the live manifest digest and publisher key compared with the pin in the auditor's Trusted Peers Ledger (trust on first use). A changed or unproven key is a blocker.",
+      "- **Injection firewall:** peer text is untrusted (MVP spec §5). BeaconGrid strips invisible characters and cuts instruction overrides, tool coercion and credential exfiltration before the Discovery agent reads it. It matches patterns, so a rephrased attack can get past it; consent and confirmation hold the tool calls regardless.",
       "- Files were read without credentials. Latency depends on the auditor's network.",
       "- A Trust Passport checks published files and shared actions. It cannot tell whether an agent's instructions are honest.",
     ].join("\n"),

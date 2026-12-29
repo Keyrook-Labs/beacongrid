@@ -4,28 +4,33 @@
 //   docs/packages/agentify-dom/            the library and its README
 //   docs/.nojekyll                         so .well-known/ is published
 //
-// Set PAGES_URL to the hosted address of docs/, such as https://you.github.io/beacongrid/.
-// The build then points BeaconGrid's partner tool, link label and allowed_peers at the
-// hosted Fieldcraft Optical, rebuilds both networks there with the official builder, and
-// signs both attestations for the hosted origin. Without PAGES_URL the copy keeps the
-// localhost partner URL, which works only on this machine, and says so.
+// With neither variable set, it builds the published copy (paths.mjs HOSTED): BeaconGrid's
+// partner tool, link label and allowed_peers point at the hosted Fieldcraft Optical, both
+// networks are rebuilt there with the official builder, and both attestations are signed
+// for the hosted origins. docs/ never ships a localhost partner by accident.
 //
-// Set PARTNER_URL to Fieldcraft Optical's own hosted folder (its separate origin), such as
-// https://fieldcraft-optical.pages.dev/, when it is not served from docs/demo-shop/. The
-// build writes it to docs/partner-config.js, which the directory and the bridge both read.
+// Elsewhere, set PAGES_URL to the hosted address of your docs/, such as
+// https://you.github.io/beacongrid/, and PARTNER_URL to Fieldcraft Optical's own folder when
+// it is not served from docs/demo-shop/. The build writes PARTNER_URL to
+// docs/partner-config.js, which the directory and the bridge both read. PAGES_URL= (empty)
+// builds a local preview that keeps the localhost partner.
 //
-// Usage: PAGES_URL=https://you.github.io/beacongrid/ [PARTNER_URL=https://...] node scripts/build-pages.mjs
+// Usage: npm run build
+//        PAGES_URL=https://you.github.io/beacongrid/ [PARTNER_URL=https://...] npm run build
 import { spawnSync } from "node:child_process";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { ROOT, SITES, partnerConfigModule } from "./paths.mjs";
+import { HOSTED, ROOT, SITES, partnerConfigModule } from "./paths.mjs";
 import { runBuilder } from "./build-networks.mjs";
 import { signSite } from "./sign-attestations.mjs";
 
 const DOCS = path.join(ROOT, "docs");
 const LOCAL_PARTNER = "http://localhost:8083/fieldcraft";
-const pagesUrl = process.env.PAGES_URL ? new URL(process.env.PAGES_URL.replace(/\/?$/, "/")) : null;
-const partnerBaseUrl = process.env.PARTNER_URL ? new URL(process.env.PARTNER_URL.replace(/\/?$/, "/")) : null;
+const custom = process.env.PAGES_URL !== undefined || process.env.PARTNER_URL !== undefined;
+const pagesSetting = custom ? process.env.PAGES_URL : HOSTED.pages;
+const partnerSetting = custom ? process.env.PARTNER_URL : HOSTED.partner;
+const pagesUrl = pagesSetting ? new URL(pagesSetting.replace(/\/?$/, "/")) : null;
+const partnerBaseUrl = partnerSetting ? new URL(partnerSetting.replace(/\/?$/, "/")) : null;
 
 if (pagesUrl && pagesUrl.protocol !== "https:") {
   console.error("PAGES_URL must be an https URL.");
@@ -120,4 +125,4 @@ for (const site of docsSites) await signSite(site, { previous: site.keepCurrentA
 console.log(`\nWrote ${path.relative(ROOT, DOCS)}/: BeaconGrid at index.html, Fieldcraft Optical at demo-shop/, agentify-dom at packages/agentify-dom/.`);
 if (partnerTarget) console.log(`Partner tool points at ${partnerTarget.href}.`);
 if (pagesUrl) console.log(`README badges and ?probe= permalinks use ${pagesUrl.href}.`);
-if (!pagesUrl) console.log(`Note: PAGES_URL is not set, so BeaconGrid's partner tool still points at ${LOCAL_PARTNER}, which works only on this machine. Rebuild with PAGES_URL=https://<you>.github.io/<repo>/ before publishing.`);
+if (!partnerTarget) console.log(`Note: this is a local preview. BeaconGrid's partner tool still points at ${LOCAL_PARTNER}, which works only on this machine. Run npm run build with no PAGES_URL to build the published copy.`);

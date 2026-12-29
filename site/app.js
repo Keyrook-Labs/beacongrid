@@ -24,16 +24,17 @@ export class BeaconPage {
     return this.registry.getState();
   }
 
-  probe_agent_site(args = {}) {
-    return this.registry.probe(args);
+  // options: probeSite options for one call, such as the agent gate's approve.
+  probe_agent_site(args = {}, options) {
+    return this.registry.probe(args, options);
   }
 
-  preview_trust_pin(args = {}) {
-    return this.registry.preview(args);
+  preview_trust_pin(args = {}, options) {
+    return this.registry.preview(args, options);
   }
 
-  commit_trust_pin(args = {}) {
-    return this.registry.commit(args);
+  commit_trust_pin(args = {}, options) {
+    return this.registry.commit(args, options);
   }
 }
 

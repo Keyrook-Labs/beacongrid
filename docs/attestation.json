@@ -6,10 +6,9 @@
     "contact": "https://github.com/Keyrook-Labs/beacongrid"
   },
   "origins": [
-    "http://127.0.0.1:8082",
-    "http://localhost:8082"
+    "https://keyrook-labs.github.io"
   ],
-  "issuedAt": "2026-12-29T11:16:13.386Z",
+  "issuedAt": "2026-12-29T13:48:03.648Z",
   "publicKeyJwk": {
     "crv": "P-256",
     "kty": "EC",
@@ -20,7 +19,7 @@
   "subjects": [
     {
       "path": "agent-manifest.json",
-      "sha256": "a5ca7526876d938b95f5a3697c64498153d14599e7d865911d0f705d7dd87153"
+      "sha256": "a62b617d3da81a40a39359cccb0313fa97cd6097f2c2664393005df6fd74b9f1"
     },
     {
       "path": "agent-mcp.json",
@@ -28,7 +27,7 @@
     },
     {
       "path": "beacongrid.network.json",
-      "sha256": "614dd5243b7d8e5b4b6364dc02b45dd5420523a7a7da0cd748340755951c9ec3"
+      "sha256": "09f96efee2047c0ae379604fdeb113c4f1e9523c5dc9f90f88b4be7b6741faca"
     },
     {
       "path": "bridge/agent-manifest.json",
@@ -36,7 +35,7 @@
     },
     {
       "path": "bridge/bridge-actions.js",
-      "sha256": "c7d878db835565214991121636974a44642d2ea7832beef1ce590998a45752a7"
+      "sha256": "add3fe9474c92587c7fe684e4caf9b054cd4abaa901cc43ec03c8cbc80cd4e42"
     },
     {
       "path": "links.json",
@@ -44,8 +43,8 @@
     },
     {
       "path": "site-actions.js",
-      "sha256": "9954edc60f2b775ee9a49205484cff77a4c75023583da5f8c0de3217aad09c0b"
+      "sha256": "a564cb3e5b9bbbad7bf18750d2085c19fcd83b53dcaa176f3734108380545f7a"
     }
   ],
-  "signature": "Gv_hxy1vON1XT7TZDvPFAaIxl41Xk9v81adKg_YvncN6xPwbRP5N385kYjC2BOXwUjZzUoPmu97M8ynkWtLExQ"
+  "signature": "CzsZsB_Wf8iptzEALDdUrsX1FAjFOthnxnd8VIRg3Oq9-E63eIiFUl1xfbsU22FE-3VoystUslBMjSop20p79w"
 }

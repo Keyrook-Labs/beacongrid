@@ -4,7 +4,10 @@
 //
 // Each action wraps a method of the page object in app.js (App.page), the same method the
 // page's own buttons call. Those methods refuse bad input with {ok: false, reason, field}
-// and throw only on unexpected failures, which the runtime reports as "unknown".
+// and throw only on unexpected failures, which the runtime reports as "unknown". The model's
+// calls go through agent-gate.js first: consent before another origin is contacted, and
+// hostile peer text neutralized in the result.
+import { agentGate } from "./agent-gate.js";
 import { App } from "./app.js";
 import { AGENT_TOOLS, SPECS } from "./action-specs.js";
 
@@ -27,10 +30,10 @@ class SiteActions {
    * Make the execute function for one action.
    *
    * :param name: The action name, which is also the page object's method name.
-   * :return: A function that calls App.page[name] with the validated arguments.
+   * :return: A function that runs App.page[name] through the agent gate.
    */
   static executor(name) {
-    return (args) => App.page[name](args);
+    return (args) => agentGate.run(name, args, App.page);
   }
 }
 

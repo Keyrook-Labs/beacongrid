@@ -75,7 +75,7 @@ self-attestation accepts them at 100/100, and the ledger answers **KEY MISMATCH 
 
 **Run Generated Action.** In the agentify-dom playground, a judge can pick a template or edit the page HTML, choose any action read from it (`read`, `write` or `irreversible`; bridge or local), see its generated JSON Schema, edit the JSON arguments and run it. **Test Invalid / Refusal** fills arguments that trip the library's real schema, version or total guard, and **Run Action** prints the refusal agentify-dom returns.
 
-**Directory.** All 358 sites in the official `agentic_websites.md`, plus our three live
+**Directory.** All 407 sites in the official `agentic_websites.md`, plus our three live
 peers (Fieldcraft Optical, and PortDesk and HarborQuote as featured peers, probed from
 their real HTTPS manifests and tagged as not on the official list), searchable by words, by declared action name (from each site's own manifest), by category
 and by whether it declares a bridge. **Bridge declared** is a snapshot fact read from each site's manifests; the live probe and the 3-Origin Suite are what call a bridge. Its two directory reads are shared through the
@@ -160,7 +160,7 @@ networks built with the skill's builder (0 errors, 0 warnings on both), the temp
 grounding and partner rules, a two-agent BeaconGrid network where a clerk alone holds the
 irreversible pin, and BYOK through the runtime (Otari, OpenRouter, OpenAI, Anthropic). The
 registry, prober, comparison, benchmark, wire trace, 3-origin suite, ledger, key continuity,
-playground generator, action runner and ZIP writer are DOM-free modules, so 205 `node:test` tests drive
+playground generator, action runner and ZIP writer are DOM-free modules, so 238 `node:test` tests drive
 the same code the page runs, against the real runtime registry, the runtime's own bridge
 client and the real site files. Web Crypto does every hash and signature; no third-party
 script loads.

@@ -47,7 +47,7 @@
         "website_estimate_turnaround",
         "website_get_ticket_state",
         "website_add_ticket_item",
-        "website_remove_ticket_item",
+        "website_adjust_ticket_line",
         "website_reserve_job_ticket"
       ]
     },
@@ -68,8 +68,8 @@
       "toolbox": "website_add_ticket_item"
     },
     {
-      "name": "website_remove_ticket_item",
-      "toolbox": "website_remove_ticket_item"
+      "name": "website_adjust_ticket_line",
+      "toolbox": "website_adjust_ticket_line"
     },
     {
       "name": "website_reserve_job_ticket",

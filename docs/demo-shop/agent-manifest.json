@@ -77,7 +77,7 @@
       "estimate_turnaround",
       "get_ticket_state",
       "add_ticket_item",
-      "remove_ticket_item",
+      "adjust_ticket_line",
       "reserve_job_ticket"
     ]
   }

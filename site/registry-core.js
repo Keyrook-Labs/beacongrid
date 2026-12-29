@@ -90,7 +90,7 @@ export function localPeers(href) {
     category: "Money & Commerce",
     base,
     local: true,
-    snapshot: { status: "local-peer", network: "fieldcraft", frontMan: "fieldcraft_bench", brand: "Fieldcraft Optical Bench", agentTools: ["list_calibration_services", "estimate_turnaround", "get_ticket_state", "add_ticket_item", "remove_ticket_item", "reserve_job_ticket"], bridge: true, bridgeShares: true, peerPolicy: "closed", allowedPeers: 0, manifestSha256: null, cors: "*" },
+    snapshot: { status: "local-peer", network: "fieldcraft", frontMan: "fieldcraft_bench", brand: "Fieldcraft Optical Bench", agentTools: ["list_calibration_services", "estimate_turnaround", "get_ticket_state", "add_ticket_item", "adjust_ticket_line", "reserve_job_ticket"], bridge: true, bridgeShares: true, peerPolicy: "closed", allowedPeers: 0, manifestSha256: null, cors: "*" },
   }];
 }
 
@@ -434,15 +434,16 @@ export class TrustRegistry {
    * Probe a site live, or report its snapshot.
    *
    * :param args: {url, source: "live" | "snapshot"}
+   * :param options: probeSite options for this probe, such as the agent gate's approve.
    * :return: The compact passport, with keyContinuity for a pinned site, or the snapshot facts.
    */
-  async probe({ url, source = "live" } = {}) {
+  async probe({ url, source = "live" } = {}, options = {}) {
     if (source === "snapshot") {
       const entry = this.findEntry(url) || this.findEntry(normalizeBase(url));
       if (!entry) return { ok: false, field: "url", reason: `${url} is not in the directory. Probe it live instead.` };
       return { ok: true, source: "snapshot", snapshotAt: entry.local ? null : entry.featured ? FEATURED_META.snapshotAt : DIRECTORY_META.snapshotAt, entry: entryView(entry), snapshot: entry.snapshot, note: "Snapshot facts were read once from Node, not from a browser. Probe live for a scored Trust Passport." };
     }
-    const passport = await probeSite(url, this.probeOptions);
+    const passport = await probeSite(url, { ...this.probeOptions, ...options });
     if (passport.base) this.passports.set(passport.base, passport);
     this.diagnostics.push({ base: passport.base || String(url), score: passport.score, tier: passport.tier, manifestSha256: passport.manifestSha256 || null, at: passport.probedAt, blockers: passport.blockers.slice(0, 3) });
     if (this.diagnostics.length > 20) this.diagnostics.shift();
@@ -462,9 +463,9 @@ export class TrustRegistry {
    *   the live key fingerprint (or "none") the visitor accepts in place of the pinned one.
    * :return: {ok, version, base, manifestSha256, trustScore, continuity, ...} or {ok: false, reason}.
    */
-  async preview({ url, acknowledgeKeyChange } = {}) {
+  async preview({ url, acknowledgeKeyChange } = {}, options = {}) {
     if (!this.ledger) return { ok: false, reason: "Pins live in each visitor's own ledger on BeaconGrid's page." };
-    const passport = await probeSite(url, this.probeOptions);
+    const passport = await probeSite(url, { ...this.probeOptions, ...options });
     if (passport.base) this.passports.set(passport.base, passport);
     return this.previewFrom(passport, { acknowledgeKeyChange });
   }
@@ -515,9 +516,9 @@ export class TrustRegistry {
    *   {expectedPublisherKeyFingerprint, acknowledgeKeyChange}.
    * :return: The receipt summary, or {ok: false, field, reason}.
    */
-  async commit({ url, expectedVersion, expectedManifestSha256, expectedPublisherKeyFingerprint, acknowledgeKeyChange } = {}) {
+  async commit({ url, expectedVersion, expectedManifestSha256, expectedPublisherKeyFingerprint, acknowledgeKeyChange } = {}, options = {}) {
     const prior = this.lastPreview.get(normalizeBase(url));
-    const check = await this.preview({ url, acknowledgeKeyChange });
+    const check = await this.preview({ url, acknowledgeKeyChange }, options);
     const moved = () => ({ ok: false, field: "expectedVersion", reason: `The ledger changed since the preview: version ${this.version}, not ${expectedVersion}. Run the preview again.`, version: this.version });
     if (expectedVersion !== this.version) return moved();
     if (check.manifestSha256 && check.manifestSha256 !== expectedManifestSha256) return { ok: false, field: "expectedManifestSha256", reason: `The manifest changed since the preview: it is now sha256 ${check.manifestSha256}. Run the preview again and show the visitor the new digest.`, manifestSha256: check.manifestSha256, version: this.version };

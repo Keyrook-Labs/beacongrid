@@ -174,6 +174,9 @@ test("every manifest agentTools name is registered by site-actions.js as local-o
   App.registry.configure({ fetch: fakeFetch(), bridgeProbe: fieldcraftBridge, callerOrigin: "http://127.0.0.1:8082" });
   App.registry.ledger = new TrustLedger({ store: new ReceiptStore("t", null), key: new LedgerKey(null) });
   const { registerActions } = await import("../site/site-actions.js");
+  // Fieldcraft is another origin, so the visitor's consent is asked; here they allow it.
+  const { agentGate } = await import("../site/agent-gate.js");
+  agentGate.ask = async () => true;
   const reg = new ActionRegistry();
   const scope = { base: "http://127.0.0.1:8082", network: "beacongrid" };
   registerActions({ register: (d) => reg.register(scope, d) });
@@ -225,7 +228,7 @@ test("a static reader of bridge-actions.js sees each shared read declared with a
   // without running them, so the policy must sit in each definition's own source.
   const bridge = await readFile(path.join(ROOT, "site/bridge/bridge-actions.js"), "utf8");
   const imports = [...bridge.matchAll(/from\s+"(\.{1,2}\/[^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(imports.sort(), ["../registry-core.js", "../shared-reads.js"], "the bridge never imports the page-only specs");
+  assert.deepEqual(imports.sort(), ["../injection-guard.js", "../registry-core.js", "../shared-reads.js"], "the bridge never imports the page-only specs");
   const source = await readFile(path.join(ROOT, "site/shared-reads.js"), "utf8");
   assert.match(source, /const EVERY_SITE = \["\*"\];/);
   const names = [...source.matchAll(/\bname:\s*"(\w+)"/g)].map((m) => m[1]);

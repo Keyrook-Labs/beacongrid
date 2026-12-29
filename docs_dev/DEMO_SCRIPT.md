@@ -9,7 +9,7 @@ Record at 1280×800 in a fresh browser profile (an empty ledger), with downloads
 
 | Time | Screen | Say |
 | --- | --- | --- |
-| 0:00–0:12 | **Directory** tab | "Agentic websites can call each other. How does an agent find a peer, and know who it is talking to? BeaconGrid indexes all 358 listed sites, and is callable itself." |
+| 0:00–0:12 | **Directory** tab | "Agentic websites can call each other. How does an agent find a peer, and know who it is talking to? BeaconGrid indexes all 407 listed sites, and is callable itself." |
 | 0:12–0:18 | Ecosystem strip: under **Most-declared actions**, click `get_desk_state`, then click it again | "It shows how many sites declare a bridge, and filters by the actions they declare." |
 | 0:18–0:31 | **Verify 3-Origin Suite** | "One click probes three sites on three origins and calls a read on each. Three of three verified: score, ECDSA P-256 attestation, shared actions, no shared writes." |
 | 0:31–0:39 | Open **Fieldcraft Optical**'s wire trace under the table | "These are the postMessage frames themselves: both origins, action, params and round trip, with secrets redacted." |

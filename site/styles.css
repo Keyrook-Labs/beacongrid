@@ -287,12 +287,39 @@ legend .muted { font-weight: 400; }
 .tofu-verdicts .mark-dot { margin: 0; }
 .tofu-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .tofu-actions .diag { flex-basis: 100%; }
+/* In the narrow passport card the two drills sit side by side, or stack at full width. */
+.passport-card .tofu-actions .drill-start { flex: 1 1 170px; }
 :is(.passport-card, .report-left):has(.tofu.tone-bad) { border-top-color: var(--crimson); }
 :is(.passport-card, .report-left):has(.tofu.tone-bad) .gauge-value { stroke: var(--crimson); }
 :is(.passport-card, .report-left):has(.tofu.tone-bad) .gauge-num { color: var(--crimson); }
 .pin-verdict.tone-good { color: var(--emerald); }
 .pin-verdict.tone-warn { color: var(--amber); }
 .pin-verdict.tone-bad { color: var(--crimson); font-weight: 600; }
+
+/* The prompt-injection firewall: the poisoned peer text struck through beside the inert copy
+   the agent gets, and each tool call the drill forced. Crimson is the attack, emerald the block. */
+.fw-line { margin: 0; font-size: 11px; line-height: 1.4; color: var(--muted); }
+.fw-line.bad { color: var(--crimson); font-weight: 600; }
+.firewall { display: grid; gap: 7px; padding: 0 10px 9px; border: 1px solid var(--crimson); border-radius: var(--radius-sm); background: var(--card); font-size: 12px; overflow: hidden; }
+.firewall.blocked { border-color: var(--emerald); }
+.firewall p { margin: 0; }
+.fw-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 9px; margin: 0 -10px; padding: 7px 10px; background: var(--emerald-bg); border-bottom: 1px solid var(--emerald-soft); color: var(--emerald); font-size: 12px; font-weight: 600; line-height: 1.35; }
+.fw-headline { padding: 0 7px; border-radius: 4px; background: var(--crimson); color: #fff; font: 700 11px/19px var(--mono); letter-spacing: 0.05em; white-space: nowrap; }
+.firewall.open .fw-title { background: var(--crimson-bg); border-color: #fecaca; color: var(--crimson); }
+.fw-panes { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; }
+.fw-pane { min-width: 0; padding: 5px 7px 6px; border: 1px solid; border-radius: 6px; }
+.fw-pane.raw { border-color: #fecaca; background: var(--crimson-bg); }
+.fw-pane.safe { border-color: var(--emerald-soft); background: var(--emerald-bg); }
+.fw-pane h4 { margin: 0 0 3px; font: 600 9.5px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; }
+.fw-pane.raw h4 { color: var(--crimson); }
+.fw-pane.safe h4 { color: var(--emerald); }
+.fw-text { font: 10.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.fw-pane.raw del { color: var(--crimson); text-decoration-thickness: 1px; }
+.fw-hidden { display: inline-block; margin: 0 1px; padding: 0 2px; border: 1px solid var(--crimson); border-radius: 3px; background: var(--card); font: 600 8.5px/12px var(--mono); }
+.fw-look { background: #fde68a; border-radius: 2px; }
+.fw-pane.safe strong { color: var(--emerald); font-weight: 700; }
+.fw-restore { background: var(--card); color: var(--ink); border-color: var(--line-strong); }
+.fw-restore:hover:not(:disabled) { background: var(--card); border-color: #9aa4b2; }
 
 /* Live Wire Trace: one bridge session as the frames it posted, laid out like a protocol log. */
 .wire-slot:empty { display: none; }

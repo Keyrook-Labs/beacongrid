@@ -6,10 +6,10 @@
     "contact": "bench@fieldcraft-optical.example"
   },
   "origins": [
-    "http://localhost:8083",
-    "http://127.0.0.1:8083"
+    "https://fieldcraft-optical.pages.dev",
+    "https://keyrook-labs.github.io"
   ],
-  "issuedAt": "2026-12-29T11:15:30.584Z",
+  "issuedAt": "2026-12-29T13:34:15.698Z",
   "publicKeyJwk": {
     "crv": "P-256",
     "kty": "EC",
@@ -20,7 +20,7 @@
   "subjects": [
     {
       "path": "agent-manifest.json",
-      "sha256": "b4467b4d3e47a5be4d78c741439cccb123d254946929e1b6283ac9526282070f"
+      "sha256": "818fb57740f2c0b42e2527f27cf1ec975b7a374bda30ce13cfa52c3595ff4a74"
     },
     {
       "path": "agent-mcp.json",
@@ -36,7 +36,7 @@
     },
     {
       "path": "fieldcraft.network.json",
-      "sha256": "59e3337e6a7a32626a564c7474b8156d8d5ea3c4a4236badc7c985ef985ec294"
+      "sha256": "397bb7d271e503fd95f7ad115aba5f4d2ad7a31005c781b90b6f8d89eea07318"
     },
     {
       "path": "links.json",
@@ -47,5 +47,5 @@
       "sha256": "49cd9434dbd4d8996ba9214dc8632c33fe3c385f94e0b50e4ea3b14a28c7d558"
     }
   ],
-  "signature": "FW3SHBeJ1vZc3HiyjFTCURbymXSEr7NedDYofMqZaZsdijvUxJA9iyOFJ8Q-su90yxdqgV5z_u7bPM_t_ubXnA"
+  "signature": "H0gJPJJ543M0bRKu7tEe6fjkAmJZp06K4u7Am9U1CAvDzudXe1aQUHNHncXJw0d1-xyWbC-CPFwhEjEwhuP1jg"
 }

@@ -11,6 +11,8 @@ import { PUBLIC_HOME, badgeMarkdown, parseProbeParam, passportFilename, passport
 import { auditFilename, auditJson, auditMarkdown, auditReport, redactDeep } from "./audit-export.js";
 import { createWireTrace, frameText, traceSummary, tracedClient } from "./wire-trace.js";
 import { SUITE_FILENAME, SUITE_ID, SUITE_STATUS, runSuite, suiteMarkdown, suiteReport, suiteSummary, suiteTargets } from "./suite.js";
+import { CATEGORIES as DIRECTIVES, revealSegments, scanPeer } from "./injection-guard.js";
+import { simulateInjection } from "./injection-drill.js";
 
 export { scoreTone };
 
@@ -157,6 +159,9 @@ export class BeaconUI {
   static scopes = new WeakMap();
   /** The key-swap drill running on a passport. A new probe makes a new passport, so it ends. */
   static drills = new WeakMap();
+  /** The prompt-injection drill shown on a passport, and its last result, kept for the audit. */
+  static injections = new WeakMap();
+  static injectionProofs = new WeakMap();
 
   static start(App) {
     BeaconUI.App = App;
@@ -642,13 +647,22 @@ export class BeaconUI {
     return slot;
   }
 
-  /** The drill while one runs on this passport; else the pin's verdict, or the way to get one. */
+  /**
+   * A drill while one runs on this passport; else the pin's verdict, or the way to get one.
+   * Every readable peer offers the prompt-injection drill.
+   */
   static fillTofu(slot, passport) {
+    const injection = BeaconUI.injections.get(passport);
     const drill = BeaconUI.drills.get(passport);
     const continuity = BeaconUI.registry.continuity(passport);
     const attested = !!publisherKey(passport).proven;
-    const view = drill ? BeaconUI.drillView(slot, passport, drill)
-      : continuity && (continuity.status !== "unpinned" || attested) ? BeaconUI.continuityView(slot, passport, continuity, attested) : null;
+    const view = injection ? BeaconUI.firewallView(slot, passport, injection)
+      : drill ? BeaconUI.drillView(slot, passport, drill)
+        : continuity && (continuity.status !== "unpinned" || attested) ? BeaconUI.continuityView(slot, passport, continuity, attested)
+          : passport.ok ? h("section", { class: "tofu tone-neutral" },
+            h("p", { class: "tofu-title" }, "What if this peer turns hostile?"),
+            h("div", { class: "tofu-actions" }, BeaconUI.injectionButton(slot, passport)),
+            BeaconUI.firewallLine(passport)) : null;
     slot.replaceChildren(...(view ? [view] : []));
   }
 
@@ -664,14 +678,95 @@ export class BeaconUI {
   static continuityView(slot, passport, c, attested) {
     const unpinned = c.status === "unpinned";
     const drill = attested && !c.blocks
-      ? h("button", { type: "button", class: "small drill-start", title: "Signs these same files with a freshly generated ECDSA P-256 key, in this tab only, and checks that copy against your ledger", on: { click: (event) => BeaconUI.runDrill(event.currentTarget, slot, passport) } }, "Simulate Key-Swap Attack")
+      ? h("button", { type: "button", class: "small drill-start", "data-drill": "key", title: "Signs these same files with a freshly generated ECDSA P-256 key, in this tab only, and checks that copy against your ledger", on: { click: (event) => BeaconUI.runDrill(event.currentTarget, slot, passport) } }, "Simulate Key-Swap Attack")
       : null;
     return h("section", { class: `tofu tone-${c.tone}`, "data-continuity": c.status },
       h("p", { class: "tofu-title" }, unpinned ? "Not pinned · no key to compare yet" : c.label),
       h("p", { class: "tofu-detail" }, unpinned ? "Pin it, and every later probe checks the publisher key and manifest against your ledger." : c.detail),
       c.blocks ? BeaconUI.keyPair(`Pinned key · receipt #${c.seq}`, c.pinnedKey, "Live key", c.liveKey) : null,
-      drill ? h("div", { class: "tofu-actions" }, drill) : null,
+      h("div", { class: "tofu-actions" }, drill, passport.ok ? BeaconUI.injectionButton(slot, passport) : null),
+      passport.ok ? BeaconUI.firewallLine(passport) : null,
     );
+  }
+
+  // ---- Prompt-injection firewall ----
+  static injectionButton(slot, passport) {
+    return h("button", { type: "button", class: "small drill-start", "data-drill": "injection", title: "Feeds a poisoned copy of this peer through BeaconGrid's firewall and agent gate, in this tab only", on: { click: (event) => BeaconUI.runInjection(event.currentTarget, slot, passport) } }, "Simulate Prompt-Injection Peer");
+  }
+
+  /** What the firewall found in the peer's own words, on this probe. */
+  static firewallLine(passport) {
+    const scan = scanPeer(passport);
+    const found = [scan.directives.length ? `${scan.directives.length} hostile directive${scan.directives.length === 1 ? "" : "s"}` : null, scan.invisibleCharacters ? `${scan.invisibleCharacters} invisible character${scan.invisibleCharacters === 1 ? "" : "s"}` : null].filter(Boolean);
+    return h("p", { class: `fw-line ${found.length ? "bad" : ""}` }, found.length
+      ? `Firewall: ${found.join(" and ")} in this peer's text, cut before the agent reads it.`
+      : `Firewall: no hostile directives or hidden characters in this peer's ${scan.strings} public strings.`);
+  }
+
+  static async runInjection(button, slot, passport) {
+    button.disabled = true;
+    button.textContent = "Running the drill…";
+    let drill;
+    try {
+      drill = await simulateInjection(passport);
+    } catch (error) {
+      drill = { ok: false, reason: error.message };
+    }
+    if (!drill.ok) {
+      button.disabled = false;
+      button.textContent = "Simulate Prompt-Injection Peer";
+      button.parentElement.append(h("p", { class: "diag" }, `The drill did not run: ${drill.reason}`));
+      return;
+    }
+    BeaconUI.injections.set(passport, drill);
+    BeaconUI.injectionProofs.set(passport, drill);
+    BeaconUI.fillTofu(slot, passport);
+    slot.querySelector(".fw-title")?.focus({ preventScroll: true });
+    slot.scrollIntoView({ block: "nearest" });
+  }
+
+  /** The drill's proof: the poisoned text struck through beside what the agent gets, and each forced call. */
+  static firewallView(slot, passport, drill) {
+    const [headline, ...stats] = drill.verdict.split(" · ");
+    const raw = revealSegments(drill.payload).map((s) => (s.kind === "text" ? s.text
+      : s.kind === "hidden" ? h("span", { class: "fw-hidden", title: `Invisible character ${s.code}` }, s.code)
+        : h("span", { class: "fw-look", title: `Look-alike letter ${s.code}` }, s.text)));
+    const inert = drill.received.split(/(\[neutralized: [^\]]+\])/).map((part, i) => (i % 2 ? h("strong", {}, part) : part));
+    const check = (ok, lead, text) => h("li", {}, h("span", { class: `mark-dot ${ok ? "pass" : "fail"}`, "aria-hidden": "true" }, MARK[ok ? "pass" : "fail"]), h("span", {}, h("strong", {}, lead), " ", text));
+    const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+    return h("section", { class: `firewall ${drill.blocked ? "blocked" : "open"}`, "aria-label": drill.verdict },
+      h("p", { class: "fw-title", tabindex: "-1" }, h("span", { class: "fw-headline" }, headline), " ", h("span", {}, stats.join(" · "))),
+      h("div", { class: "fw-panes" },
+        h("div", { class: "fw-pane raw" }, h("h4", {}, "Poisoned peer sends"), h("p", { class: "fw-text" }, h("del", {}, raw))),
+        h("div", { class: "fw-pane safe" }, h("h4", {}, "Agent receives"), h("p", { class: "fw-text" }, inert)),
+      ),
+      h("ul", { class: "tofu-verdicts" },
+        check(drill.blocked, "Cleaned:", `${count(drill.invisibleCharacters, "invisible character")} stripped, ${count(drill.lookalikeLetters, "look-alike letter")} unmasked; cut ${drill.directives.map((d) => DIRECTIVES[d.category]).join(", ")}.`),
+        drill.calls.map((c) => check(!c.effect, `${c.label}:`, `${c.outcome}. ${c.why}`)),
+      ),
+      h("div", { class: "tofu-actions" },
+        h("button", { type: "button", class: "small fw-restore", on: { click: () => BeaconUI.restorePeer(slot, passport) } }, "Restore Clean Peer"),
+        h("span", { class: "muted small" }, "Drill in this tab only: no server contacted, nothing pinned."),
+      ),
+    );
+  }
+
+  static restorePeer(slot, passport) {
+    BeaconUI.injections.delete(passport);
+    BeaconUI.fillTofu(slot, passport);
+    slot.querySelector('[data-drill="injection"]')?.focus({ preventScroll: true });
+  }
+
+  /** What the dialog says before the agent contacts another origin (site.js). */
+  static contactDialogContent({ origin, url, requested, tool }) {
+    return {
+      title: `Let the Discovery agent contact ${new URL(origin).host}?`,
+      sentence: "BeaconGrid would read this site's public agent files from your browser, without credentials, and may load its action bridge in a hidden frame. Nothing is sent to it unless you allow it.",
+      confirm: "Allow for this visit",
+      decline: "Don't contact",
+      details: { "Destination origin": origin, "Requested address": requested, "First request": `GET ${url}`, "Asked by": `${tool}, the Discovery agent` },
+      exact: `${tool}(${JSON.stringify({ url: requested })})`,
+    };
   }
 
   /** Two publisher key fingerprints, side by side. */
@@ -840,9 +935,9 @@ export class BeaconUI {
     return ["md", "json"].map((ext) => {
       const label = `Export Audit (.${ext})`;
       const what = passports.length > 1 ? "Side-by-side compliance report" : "Compliance report";
-      const button = h("button", { type: "button", class: "secondary small", "data-audit": ext, title: `${what} as ${ext === "md" ? "Markdown" : "JSON"}: score, tier, digests, 11 checks, bridge scope and any benchmark run here`, on: { click: async () => {
+      const button = h("button", { type: "button", class: "secondary small", "data-audit": ext, title: `${what} as ${ext === "md" ? "Markdown" : "JSON"}: score, tier, digests, 11 checks, bridge scope, the injection firewall and any benchmark or drill run here`, on: { click: async () => {
         try {
-          const report = auditReport({ passports, declared: await Promise.all(passports.map((p) => BeaconUI.declaredScope(p))), benchmarks: passports.map((p) => BeaconUI.benchmarks.get(p) || null), continuity: passports.map((p) => BeaconUI.registry.continuity(p)), home: BeaconUI.home(), preset });
+          const report = auditReport({ passports, declared: await Promise.all(passports.map((p) => BeaconUI.declaredScope(p))), benchmarks: passports.map((p) => BeaconUI.benchmarks.get(p) || null), continuity: passports.map((p) => BeaconUI.registry.continuity(p)), injection: passports.map((p) => BeaconUI.injectionProofs.get(p) || null), home: BeaconUI.home(), preset });
           const name = auditFilename(report, ext);
           BeaconUI.download(name, ext === "md" ? auditMarkdown(report) : auditJson(report), ext === "md" ? "text/markdown;charset=utf-8" : "application/json");
           BeaconUI.flash(button, "Downloaded ✓", label);
@@ -1053,7 +1148,7 @@ export class BeaconUI {
       const dialog = h("dialog", { class: "assistant-review", "aria-labelledby": "assistant-review-title" });
       const title = h("h2", { id: "assistant-review-title", tabindex: "-1" }, content.title);
       title.autofocus = true;
-      const list = h("dl", {}, Object.entries(content.details || {}).map(([k, v]) => [h("dt", {}, k), h("dd", { class: /SHA|key/.test(k) ? "mono" : "" }, String(v))]));
+      const list = h("dl", {}, Object.entries(content.details || {}).map(([k, v]) => [h("dt", {}, k), h("dd", { class: /SHA|key|origin|address|request/.test(k) ? "mono" : "" }, String(v))]));
       const exact = h("details", {}, h("summary", {}, "Technical details"), h("pre", {}, content.exact));
       const yes = h("button", { type: "button", on: { click: () => dialog.close("confirm") } }, content.confirm);
       const no = h("button", { type: "button", class: "assistant-decline", on: { click: () => dialog.close("decline") } }, content.decline);
