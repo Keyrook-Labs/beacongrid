@@ -8,7 +8,9 @@ import { STEPS, journeySteps } from "./journey.js";
 import { PRESETS, buildComparison, presetOf, presetPair, presetsFor, readDeclaredScope, siteName } from "./compare.js";
 import { RUNS, benchmarkBridge, formatBytes, formatMs, sharedScale } from "./bridge-bench.js";
 import { PUBLIC_HOME, badgeMarkdown, parseProbeParam, passportFilename, passportReportText, probePermalink, scoreTone } from "./passport-share.js";
-import { auditFilename, auditJson, auditMarkdown, auditReport } from "./audit-export.js";
+import { auditFilename, auditJson, auditMarkdown, auditReport, redactDeep } from "./audit-export.js";
+import { createWireTrace, frameText, traceSummary, tracedClient } from "./wire-trace.js";
+import { SUITE_FILENAME, SUITE_ID, SUITE_STATUS, runSuite, suiteMarkdown, suiteReport, suiteSummary, suiteTargets } from "./suite.js";
 
 export { scoreTone };
 
@@ -44,6 +46,12 @@ const CARD_LABEL = {
 };
 /** Checks whose differences the comparison's posture table already puts in words. */
 const IN_POSTURE = new Set(["transport", "manifest", "peer_policy", "bridge", "caller_origins", "attestation"]);
+/** The scorecard's words and tone for each attestationStatus(). */
+const ATTESTATION_LABEL = {
+  verified: ["Verified", "good"], "origin-mismatch": ["Origin mismatch", "warn"], incomplete: ["Partly verified", "warn"],
+  absent: ["None published", "bad"], tampered: ["Tampered", "bad"], invalid: ["Invalid", "bad"], unchecked: ["Not checked", "warn"],
+};
+const SUITE_BADGE = { verified: "ok", review: "tier-partial", failed: "bad" };
 const STEP_MARK = { done: "✓", failed: "!", skipped: "–" };
 const STEP_STATE = { done: "done", current: "current step", todo: "to do", failed: "failed", skipped: "not available" };
 /** Where each journey step happens, in the directory's inspector and in a full report. */
@@ -110,6 +118,11 @@ function checkList(passport, withDetail = true) {
   )));
 }
 
+/** A call and its redacted answer, as the code card shows them. */
+function answerText(result, limit) {
+  return JSON.stringify(redactDeep(result.ok ? result.value : { error: result.reason }), null, 2).slice(0, limit);
+}
+
 /** Example arguments for a shared read, from its schema: enum[0], minimum, false. */
 export function sampleArgs(schema) {
   const args = {};
@@ -134,6 +147,7 @@ export class BeaconUI {
   /** The last bridge test call of each peer in this session: base → {name, ok}. */
   static testCalls = new Map();
   static compareRun = 0;
+  static suiteRun = 0;
   /** Each passport's latest bridge benchmark, and its declared callerOrigins, for the audit export. */
   static benchmarks = new WeakMap();
   static scopes = new WeakMap();
@@ -158,7 +172,8 @@ export class BeaconUI {
 
   /**
    * ?probe=<https://...> opens the verifier and probes the site at once: the permalink that
-   * README badges link to. ?compare=<preset id> runs a side-by-side preset. ?tab=<name> and
+   * README badges link to. ?compare=<preset id> runs a side-by-side preset. ?suite=3origin
+   * runs the 3-Origin Ecosystem Suite. ?tab=<name> and
    * ?select=<id> pick another tab and a directory entry; ?probe=fieldcraft names the partner
    * that ships with BeaconGrid.
    */
@@ -167,10 +182,16 @@ export class BeaconUI {
     const hash = location.hash.replace("#", "");
     const probe = params.get("probe");
     const compare = params.get("compare");
-    const tab = params.get("tab") || (["directory", "verifier", "ledger", "playground", "agent"].includes(hash) ? hash : probe !== null || compare !== null ? "verifier" : "directory");
+    const suite = params.get("suite");
+    const tab = params.get("tab") || (["directory", "verifier", "ledger", "playground", "agent"].includes(hash) ? hash : probe !== null || compare !== null || suite !== null ? "verifier" : "directory");
     BeaconUI.selectTab(tab, false);
     const select = params.get("select");
     if (select) BeaconUI.select(select);
+    if (suite !== null) {
+      if (suite === SUITE_ID) BeaconUI.runSuite();
+      else $("#report").replaceChildren(h("p", { class: "diag" }, `Not run: ?suite= takes ${SUITE_ID}.`));
+      return;
+    }
     if (compare !== null) {
       if (presetPair(compare, localPeerBase(location.href))) BeaconUI.runPreset(compare);
       else $("#report").replaceChildren(h("p", { class: "diag" }, `Not compared: ?compare= takes ${PRESETS.map((x) => x.id).join(" or ")}.`));
@@ -314,6 +335,8 @@ export class BeaconUI {
         h("div", { class: "seg-bar", role: "img", "aria-label": segments.map((s) => `${s.n} ${s.label}`).join(", ") },
           segments.filter((s) => s.n).map((s) => h("span", { class: `seg seg-${s.key}`, style: `flex-grow:${s.n}`, title: `${s.n} ${s.label} (${pct(s.n)})` }))),
         h("button", { type: "button", class: "small", id: "audit-random", title: `Pick one of the ${reachable} CORS-reachable sites at random and probe it live`, on: { click: () => BeaconUI.auditRandomPeer() } }, "Audit Random Live Peer"),
+        h("button", { type: "button", class: "secondary small suite-chip", id: "verify-suite", title: "Probe BeaconGrid, Fieldcraft Optical and HarborQuote live, call a shared read on each bridge, and score the three side by side", on: { click: () => BeaconUI.runSuite() } },
+          h("span", { class: "origin-marks", "aria-hidden": "true" }, h("i"), h("i"), h("i")), "Verify 3-Origin Suite"),
       ),
       h("div", { class: "seg-legend" }, segments.map((s) => h("button", { type: "button", class: "legend-item", title: `${s.hint}. Show only these.`, on: { click: s.apply } },
         h("span", { class: `swatch seg-${s.key}` }), h("span", {}, s.label), h("span", { class: "mono muted" }, String(s.n))))),
@@ -474,7 +497,9 @@ export class BeaconUI {
     const pinned = BeaconUI.registry.ledger.latestFor(entry.base);
     const pinLine = pinned ? (pinned.payload.kind === "pin" ? `Pinned as receipt #${pinned.payload.seq} at ${short(pinned.payload.manifestSha256, 10)}` : `Pin revoked (#${pinned.payload.seq})`) : "Not pinned in this browser";
     const out = h("pre", { class: "code call-out", hidden: true, tabindex: "0" });
+    const callWire = h("div", { class: "wire-slot" });
     const bench = h("div", { class: "bench-slot", hidden: true, "aria-live": "polite" });
+    const benchWire = h("div", { class: "wire-slot" });
     const target = BeaconUI.benchTarget(p);
     const pinBox = h("div", { class: "pin-status" });
     const controls = h("div", { class: "passport-actions" },
@@ -485,15 +510,19 @@ export class BeaconUI {
           const args = sampleArgs(read.inputSchema);
           button.disabled = true;
           out.hidden = false;
+          callWire.replaceChildren();
           out.textContent = `${read.name}(${JSON.stringify(args)}) on ${new URL(bridge.url).origin}…`;
-          const result = await browserBridgeCall(bridge.url, read.name, args);
-          out.textContent = `${read.name}(${JSON.stringify(args)}) → ${result.ok ? "ok" : "refused"}\n${JSON.stringify(result.ok ? result.value : { error: result.reason }, null, 2).slice(0, 4000)}`;
+          const { result, trace } = await BeaconUI.tracedCall(bridge.url, read.name, args);
+          out.textContent = `${read.name}(${JSON.stringify(args)}) → ${result.ok ? "ok" : "refused"}\n${answerText(result, 4000)}`;
+          callWire.replaceChildren(BeaconUI.wireView(trace, { open: true }));
           button.disabled = false;
           BeaconUI.noteCall(entry.base, read.name, result.ok);
         } } }, "Test-call bridge"),
       h("button", { type: "button", class: "secondary", id: "insp-bench", disabled: !target, title: target ? `Times ${RUNS} sequential calls of the shared read ${target.name} over one hidden frame` : "Probe first: needs an action bridge that shares a read with this origin",
-        on: { click: (event) => BeaconUI.benchmarkInto(event.currentTarget, bench, p, target) } }, "Benchmark bridge (3×)"),
+        on: { click: (event) => BeaconUI.benchmarkInto(event.currentTarget, bench, benchWire, p, target) } }, "Benchmark bridge (3×)"),
     );
+    const auditStatus = h("span", { class: "share-status small", role: "status", "aria-live": "polite" });
+    const auditRow = p ? h("div", { class: "audit-row" }, BeaconUI.auditButtons([p], auditStatus), auditStatus) : null;
     const pinRow = h("div", { class: "pin-row" },
       h("button", { type: "button", class: "secondary small", id: "insp-pin", disabled: !p?.ok, title: p?.ok ? "Sign a receipt binding this site to its manifest SHA-256. You confirm first." : "Probe first",
         on: { click: () => BeaconUI.pinFlow(entry.base, pinBox) } }, "Pin manifest SHA-256"),
@@ -522,8 +551,11 @@ export class BeaconUI {
       ),
       controls,
       pinRow,
+      auditRow,
       out,
+      callWire,
       bench,
+      benchWire,
       p.ok ? checkList(p, false) : h("p", { class: "diag" }, p.reason),
       p.ok && p.blockers.length ? h("p", { class: "diag" }, p.blockers.join(" ")) : null,
       foot,
@@ -540,26 +572,29 @@ export class BeaconUI {
 
   /** Time the read, keep it for the audit export, and count it as the ribbon's test call. */
   static async runBenchmark(passport, target) {
-    const result = await benchmarkBridge(target.url, target.name, target.args);
+    const trace = createWireTrace({ bridgeUrl: target.url });
+    const result = await benchmarkBridge(target.url, target.name, target.args, { createClient: tracedClient(trace) });
     BeaconUI.benchmarks.set(passport, { ...result, measuredAt: new Date().toISOString() });
     BeaconUI.noteCall(passport.base, target.name, result.passed > 0);
-    return result;
+    return { result, trace };
   }
 
-  static async benchmarkInto(button, slot, passport, target) {
+  static async benchmarkInto(button, slot, wireSlot, passport, target) {
     button.disabled = true;
     button.textContent = "Timing…";
     slot.hidden = false;
+    wireSlot.replaceChildren();
     slot.replaceChildren(h("p", { class: "small muted" }, `Timing ${RUNS} calls of ${target.name} on ${new URL(target.url).origin}…`));
-    const result = await BeaconUI.runBenchmark(passport, target);
+    const { result, trace } = await BeaconUI.runBenchmark(passport, target);
     slot.replaceChildren(BeaconUI.benchReadout(result, sharedScale([result])));
+    wireSlot.replaceChildren(BeaconUI.wireView(trace, { open: true }));
     button.disabled = false;
     button.textContent = "Benchmark bridge (3×)";
   }
 
   /** min / median / max round trip, the scale, the answer size and the schema parity. */
   static benchReadout(result, end) {
-    const call = `${result.name}(${JSON.stringify(result.args)})`;
+    const call = `${result.name}(${JSON.stringify(redactDeep(result.args))})`;
     const head = h("div", { class: "bench-head" }, h("code", { title: call }, result.name), badge(result.ok ? "ok" : "bad", `${result.passed}/${result.runs} OK`));
     if (!result.stats) return h("div", { class: "bench" }, head, h("p", { class: "diag" }, result.reason || "No call passed."));
     const figure = (label, ms) => h("div", { class: `bench-figure ${label}` }, h("dt", {}, label), h("dd", { class: "mono" }, formatMs(ms), h("small", {}, " ms")));
@@ -604,6 +639,7 @@ export class BeaconUI {
 
   static async runReport(url) {
     BeaconUI.closeCompare();
+    BeaconUI.closeSuite();
     $("#probe-url").value = url;
     const report = $("#report");
     const button = $("#probe-button");
@@ -764,28 +800,32 @@ export class BeaconUI {
     if (!b.actions.length) block.append(h("p", { class: "small muted" }, "Connected; shares no actions with this origin."));
     const target = BeaconUI.benchTarget(p);
     const slot = h("div", { class: "bench-slot", hidden: true, "aria-live": "polite" });
+    const benchWire = h("div", { class: "wire-slot" });
     let targetArgs = null;
     if (target) {
       const bench = h("button", { type: "button", class: "secondary small", id: "report-bench", title: `Times ${RUNS} sequential calls of ${target.name}, with the arguments below`, on: { click: () => {
         let args;
         try { args = JSON.parse(targetArgs.value || "{}"); } catch { slot.hidden = false; slot.replaceChildren(h("p", { class: "diag" }, "Arguments must be JSON.")); return; }
-        BeaconUI.benchmarkInto(bench, slot, p, { ...target, args });
+        BeaconUI.benchmarkInto(bench, slot, benchWire, p, { ...target, args });
       } } }, "Benchmark bridge (3×)");
-      block.replaceChildren(h("div", { class: "block-head" }, h("h3", {}, "Action bridge"), bench), slot);
+      block.replaceChildren(h("div", { class: "block-head" }, h("h3", {}, "Action bridge"), bench), slot, benchWire);
     }
     for (const action of b.actions) {
       const args = h("textarea", { class: "mono args", rows: "2", spellcheck: "false", "aria-label": `Arguments for ${action.name}` });
       args.value = JSON.stringify(sampleArgs(action.inputSchema));
       if (action.name === target?.name) targetArgs = args;
       const out = h("pre", { class: "code call-out", hidden: true });
+      const wire = h("div", { class: "wire-slot" });
       const call = h("button", { type: "button", class: "small", disabled: action.effect !== "read", title: action.effect === "read" ? "Runs the read on the site's own origin, in a hidden frame" : "Changes open in the site's own window; BeaconGrid never calls them" , on: { click: async () => {
         let parsed;
         try { parsed = JSON.parse(args.value || "{}"); } catch { out.hidden = false; out.textContent = "Arguments must be JSON."; return; }
         call.disabled = true;
         out.hidden = false;
+        wire.replaceChildren();
         out.textContent = `Calling ${action.name} on ${new URL(b.url).origin}…`;
-        const result = await browserBridgeCall(b.url, action.name, parsed);
-        out.textContent = JSON.stringify(result.ok ? result.value : { error: result.reason }, null, 2).slice(0, 6000);
+        const { result, trace } = await BeaconUI.tracedCall(b.url, action.name, parsed);
+        out.textContent = answerText(result, 6000);
+        wire.replaceChildren(BeaconUI.wireView(trace, { open: true }));
         call.disabled = false;
         BeaconUI.noteCall(p.base, action.name, result.ok);
       } } }, "Test-call");
@@ -793,6 +833,7 @@ export class BeaconUI {
         h("div", { class: "bridge-row" }, h("code", {}, action.name), badge(`effect-${action.effect}`, action.effect), call),
         action.effect === "read" ? args : null,
         out,
+        wire,
       ));
     }
     return block;
@@ -949,6 +990,7 @@ export class BeaconUI {
     if (inReport) {
       BeaconUI.selectTab("verifier");
       BeaconUI.closeCompare();
+      BeaconUI.closeSuite();
       if (BeaconUI.reportBase !== base) await BeaconUI.runReport(base);
     } else {
       BeaconUI.selectTab("directory");
@@ -1001,6 +1043,7 @@ export class BeaconUI {
   }
 
   static openCompare(a = BeaconUI.reportBase || localPeerBase(location.href), b = "") {
+    BeaconUI.closeSuite();
     $("#panel-verifier").classList.add("comparing");
     $("#compare-form").hidden = false;
     $("#compare-toggle").setAttribute("aria-expanded", "true");
@@ -1062,13 +1105,15 @@ export class BeaconUI {
     button.disabled = true;
     button.textContent = "Timing…";
     const results = [];
+    const traces = [];
     for (const [i, target] of targets.entries()) {
       if (!target) continue;
       cells[i].replaceChildren(h("p", { class: "small muted" }, `Timing ${RUNS} calls of ${target.name}…`));
-      results[i] = await BeaconUI.runBenchmark(passports[i], target);
+      const timed = await BeaconUI.runBenchmark(passports[i], target);
+      [results[i], traces[i]] = [timed.result, timed.trace];
       if (run !== BeaconUI.compareRun) return;
       const end = sharedScale(results);
-      results.forEach((result, j) => cells[j].replaceChildren(BeaconUI.benchReadout(result, end)));
+      results.forEach((result, j) => cells[j].replaceChildren(BeaconUI.benchReadout(result, end), BeaconUI.wireView(traces[j])));
     }
     button.disabled = false;
     button.textContent = "Run 3-Call Bridge Benchmark";
@@ -1125,6 +1170,161 @@ export class BeaconUI {
       ),
       h("div", { class: "compare-grid" }, h("div", { class: "sheet" }, posture), h("div", { class: "sheet" }, checks)),
     );
+  }
+
+  // ---- Live Wire Trace ----
+  /** A shared read on a bridge, with the trace of the frames it posted. */
+  static async tracedCall(bridgeUrl, name, args) {
+    const trace = createWireTrace({ bridgeUrl });
+    const result = await browserBridgeCall(bridgeUrl, name, args, { createClient: tracedClient(trace) });
+    return { result, trace };
+  }
+
+  /** One bridge session, collapsible: the two origins, the call's facts and each redacted frame. */
+  static wireView(trace, { open = false, title = "Live Wire Trace" } = {}) {
+    const s = traceSummary(trace);
+    const ms = s.roundTripMs.filter((t) => t !== null).map(formatMs).join(" · ") || "—";
+    const frame = (arrow, label, record) => (record ? h("li", { class: "wire-frame" },
+      h("span", { class: "wire-name" }, `${arrow} ${label}`, h("small", {}, formatBytes(record.bytes))),
+      h("pre", { class: "wire-json", tabindex: "0", "aria-label": `${arrow === "→" ? "Sent" : "Received"} ${label} frame` }, frameText(record))) : null);
+    const single = trace.calls.length === 1;
+    const frames = (call, i) => [frame("→", single ? "request" : `request #${i + 1}`, call.request), frame("←", single ? "response" : `response #${i + 1}`, call.response)];
+    const [first, ...rest] = trace.calls;
+    return h("details", { class: "wire", open },
+      h("summary", {},
+        h("span", { class: "wire-title" }, title),
+        badge(s.crossOrigin ? "ok" : "muted", s.crossOrigin ? "cross-origin" : "same origin"),
+        h("span", { class: `wire-brief mono ${s.ok ? "" : "bad"}` }, s.status),
+        h("span", { class: "wire-route", title: "caller origin → target origin" },
+          h("span", { class: "wire-end" }, h("b", {}, "caller"), " ", s.callerOrigin), " ",
+          h("span", { class: "wire-end" }, "→ ", h("b", {}, "target"), " ", s.targetOrigin)),
+      ),
+      h("div", { class: "wire-body" },
+        h("dl", { class: "wire-facts" },
+          [["action", s.actions.join(", ") || "—"], ["params", s.params === null ? "—" : JSON.stringify(s.params)], ["roundTripMs", ms], ["status", s.status]]
+            .map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v)))),
+        s.error ? h("p", { class: "diag" }, s.error) : null,
+        h("ol", { class: "wire-frames" },
+          frame("←", "ready", trace.ready),
+          trace.ready ? h("li", { class: "wire-frame wire-hand", title: `The browser set the ready message's event.origin to ${trace.targetOrigin}. The runtime client answered with connect and a MessagePort, posted to that origin only.` },
+            h("span", { class: "wire-name" }, "→ connect"), h("span", {}, "+ MessagePort, to that origin only")) : null,
+          first ? frames(first, 0) : null),
+        rest.map((call, i) => h("details", { class: "wire-more" },
+          h("summary", {}, `call #${i + 2} · ${call.roundTripMs === null ? "—" : `${formatMs(call.roundTripMs)} ms`} · ${call.status}`),
+          h("ol", { class: "wire-frames" }, frames(call, i + 1)))),
+      ),
+    );
+  }
+
+  // ---- 3-Origin Ecosystem Suite ----
+  /** Probe BeaconGrid, Fieldcraft Optical and HarborQuote, call a read on each, and score them. */
+  static async runSuite() {
+    BeaconUI.closeCompare();
+    const run = ++BeaconUI.suiteRun;
+    BeaconUI.selectTab("verifier", false);
+    $("#panel-verifier").classList.add("suite-view");
+    $("#report").hidden = true;
+    const out = $("#suite-report");
+    out.hidden = false;
+    out.scrollTop = 0;
+    history.replaceState(null, "", `${location.pathname}?suite=${SUITE_ID}#verifier`);
+    const targets = suiteTargets(location.href);
+    const view = BeaconUI.suiteView(targets);
+    out.replaceChildren(view.node);
+    const results = await runSuite(targets, {
+      probe: async (url) => {
+        const compact = await BeaconUI.page.probe_agent_site({ url });
+        return compact.base ? BeaconUI.registry.passportFor(compact.base) : null;
+      },
+      call: async (bridgeUrl, read) => (await BeaconUI.tracedCall(bridgeUrl, read.name, sampleArgs(read.inputSchema))).trace,
+      onResult: (result, i) => {
+        if (result.row.call) BeaconUI.noteCall(result.passport.base, result.row.call.action, result.row.call.status === "ok");
+        if (run === BeaconUI.suiteRun) view.show(result, i);
+      },
+    });
+    if (run === BeaconUI.suiteRun) view.finish(results);
+  }
+
+  static closeSuite() {
+    BeaconUI.suiteRun++;
+    const panel = $("#panel-verifier");
+    if (!panel.classList.contains("suite-view")) return;
+    panel.classList.remove("suite-view");
+    $("#suite-report").hidden = true;
+    $("#report").hidden = false;
+    if (new URLSearchParams(location.search).has("suite")) history.replaceState(null, "", `${location.pathname}#verifier`);
+  }
+
+  /** The scorecard, filled row by row as each site answers. */
+  static suiteView(targets) {
+    const rows = targets.map((target) => h("tr", { "data-suite": target.id },
+      h("th", { scope: "row" }, h("strong", {}, target.name), h("span", { class: "mono muted suite-url" }, hostOf(target.url))),
+      h("td", { colspan: "4", class: "muted" }, "Probing live and calling its bridge…")));
+    const wires = targets.map((target) => h("div", { class: "suite-wire", "data-suite-wire": target.id }));
+    const verdict = h("p", { class: "suite-verdict", role: "status", "aria-live": "polite" }, "Probing three sites…");
+    const totals = h("dl", { class: "suite-totals" });
+    const saved = h("span", { class: "share-status small", role: "status", "aria-live": "polite" });
+    const again = h("button", { type: "button", class: "secondary small", id: "suite-again", disabled: true, on: { click: () => BeaconUI.runSuite() } }, "Run again");
+    const exportButton = h("button", { type: "button", class: "small", id: "suite-export", disabled: true, title: "A redacted compliance summary of all three sites, as Markdown" }, "Export Suite Audit (.md)");
+    const node = h("div", { class: "suite" },
+      h("div", { class: "suite-head sheet" },
+        h("div", {}, h("h2", {}, "3-Origin Ecosystem Suite"), h("p", { class: "mono muted small" }, `BeaconGrid ↔ Fieldcraft Optical ↔ HarborQuote · probed from ${location.origin}`)),
+        h("div", { class: "buttons" }, exportButton, again, h("button", { type: "button", class: "secondary small", on: { click: () => BeaconUI.closeSuite() } }, "Close"), saved),
+        h("div", { class: "suite-result" }, verdict, totals),
+      ),
+      h("div", { class: "sheet suite-sheet" }, h("table", { class: "compare-table suite-table" },
+        h("thead", {}, h("tr", {}, ["Origin", "Trust Score", "ECDSA P-256 Attestation", "Shared Bridge Actions", "Status"].map((title) => h("th", { scope: "col" }, title)))),
+        h("tbody", {}, rows))),
+      h("div", { class: "suite-wires" }, wires),
+    );
+    const show = ({ target, passport, trace, row }, i) => {
+      const [label, tone] = ATTESTATION_LABEL[row.attestation.status] || ATTESTATION_LABEL.unchecked;
+      const actions = [...row.reads.map((name) => ({ name, effect: "read" })), ...row.changes];
+      const ms = row.call?.roundTripMs;
+      rows[i].replaceChildren(
+        h("th", { scope: "row" },
+          h("strong", {}, passport ? siteName(passport) : target.name),
+          h("span", { class: "mono muted suite-url", title: row.url }, row.url.replace(/^https?:\/\//, "")),
+          h("button", { type: "button", class: "link", "aria-label": `Full passport of ${target.name}`, on: { click: () => BeaconUI.runReport(row.url) } }, "Full passport →")),
+        h("td", {}, passport ? h("div", { class: "suite-score" }, gauge(passport, 56), badge(`tier-${passport.tier}`, passport.tierLabel || passport.tier)) : "—"),
+        h("td", { class: `tone-${tone}` }, h("strong", {}, label),
+          row.attestation.publisher ? h("span", { class: "fact-detail" }, row.attestation.publisher) : null,
+          row.attestation.keyFingerprint ? h("span", { class: "fact-detail mono", title: row.attestation.keyFingerprint }, `key ${short(row.attestation.keyFingerprint, 19)}`) : null,
+          row.attestation.files ? h("span", { class: "fact-detail" }, `${row.attestation.matching} of ${row.attestation.files} signed files match`) : null),
+        h("td", {}, actions.length ? h("span", { class: "action-list" }, actions.map((a) => h("code", { title: a.effect }, a.effect === "read" ? a.name : `${a.name} (${a.effect})`))) : h("span", { class: "muted" }, "none"),
+          actions.length ? h("span", { class: "fact-detail" }, `${row.reads.length} read, ${row.changes.length} write or irreversible`) : null),
+        h("td", {}, badge(SUITE_BADGE[row.status], SUITE_STATUS[row.status]),
+          h("span", { class: "fact-detail" }, row.reason),
+          row.call ? h("span", { class: "fact-detail mono" }, `${row.call.action} · ${ms === null ? "—" : `${formatMs(ms)} ms`} · ${row.call.status}`) : null),
+      );
+      wires[i].replaceChildren(trace ? BeaconUI.wireView(trace, { title: target.name }) : h("p", { class: "small muted sheet empty" }, `${target.name}: no bridge call ran.`));
+    };
+    const finish = (results) => {
+      const summary = suiteSummary(results.map((r) => r.row));
+      verdict.textContent = summary.verdict;
+      totals.replaceChildren(...[
+        ["Verified", `${summary.verified}/${summary.sites}`],
+        ["Origins", summary.origins],
+        ["ECDSA P-256", `${summary.attestationsVerified}/${summary.sites}`],
+        ["Live reads", `${summary.readsAnswered}/${summary.sites}`],
+        ["Shared reads", summary.sharedReads],
+        ["Shared writes", summary.sharedChanges],
+      ].map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", { class: "mono" }, String(v)))));
+      again.disabled = false;
+      exportButton.disabled = false;
+      exportButton.addEventListener("click", async () => {
+        try {
+          const declared = await Promise.all(results.map((r) => (r.passport ? BeaconUI.declaredScope(r.passport) : null)));
+          const report = suiteReport({ results, declared, home: BeaconUI.home() });
+          BeaconUI.download(SUITE_FILENAME, suiteMarkdown(report), "text/markdown;charset=utf-8");
+          BeaconUI.flash(exportButton, "Downloaded ✓", "Export Suite Audit (.md)");
+          saved.textContent = `Saved ${SUITE_FILENAME}.`;
+        } catch (error) {
+          saved.textContent = `The export failed: ${error.message}`;
+        }
+      });
+    };
+    return { node, show, finish };
   }
 
   // ---- Ledger ----

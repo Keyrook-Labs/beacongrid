@@ -20,6 +20,7 @@ Find, verify and trust agentic websites, and turn any web page into one, with a 
 - BeaconGrid: `https://keyrook-labs.github.io/beacongrid/`
 - Fieldcraft Optical (separate HTTPS origin peer built with `agentify-dom`): `https://fieldcraft-optical.pages.dev/`
 - Live Trust Passport permalink: `https://keyrook-labs.github.io/beacongrid/?probe=https://fieldcraft-optical.pages.dev/`
+- One-click 3-Origin Ecosystem Suite (probe, live bridge call and scorecard for all three origins): `https://keyrook-labs.github.io/beacongrid/?suite=3origin`
 - One-click live 3-origin peer comparison: `https://keyrook-labs.github.io/beacongrid/?compare=harborquote` (3 distinct HTTPS origins: `github.io`, `harborquote-peer.pages.dev`, `fieldcraft-optical.pages.dev`) or `?compare=portdesk`
 - Featured peers in the directory: PortDesk `https://keyrook-labs.github.io/portdesk/` and HarborQuote `https://harborquote-peer.pages.dev/`
 - `agentify-dom`: `https://keyrook-labs.github.io/beacongrid/packages/agentify-dom/agentify-dom.js`
@@ -74,6 +75,10 @@ publisher's signed bridge module declares) and the ECDSA P-256 attestation.
 
 **Bridge latency benchmark & compliance audit export.** **Benchmark bridge (3×)** runs three sequential reads over the peer's hidden `action-bridge.html` frame and reports min / median / max round trip, the answer's size in bytes, and `3/3 OK` when every answer has the same schema. A comparison times both peers on one scale. **Export Audit (.md)** and **Export Audit (.json)** download a deterministic, credential-redacted compliance report containing the SHA-256 manifest pin, ECDSA P-256 publisher fingerprint, 11-check breakdown, `callerOrigins` scope, and benchmark numbers.
 
+**Live Wire Trace.** Every bridge call the page makes shows its `postMessage` session: caller origin → target origin (the browser's own `event.origin`), `action`, `params`, `roundTripMs`, `status` and the request and response frames. It taps the runtime's unchanged bridge client. Credentials, `sly_data` and secret-named fields are redacted before anything is stored or shown.
+
+**Verify 3-Origin Suite.** One click, or `?suite=3origin`, probes BeaconGrid (`github.io`), Fieldcraft Optical (`fieldcraft-optical.pages.dev`) and HarborQuote (`harborquote-peer.pages.dev`) and calls a shared read on each bridge. The scorecard lists Trust Score, ECDSA P-256 attestation, shared bridge actions and status for each origin, with a wire trace per origin and a redacted **Export Suite Audit (.md)** of all three.
+
 **Shareable passports.** `?probe=<https://…>` opens the Verifier and probes a site at
 once, so any team can link a live check of its own site:
 `https://keyrook-labs.github.io/beacongrid/?probe=https://fieldcraft-optical.pages.dev/`.
@@ -114,10 +119,10 @@ Both sites follow the agentify-website skill exactly: the runtime copied unchang
 networks built with the skill's builder (0 errors, 0 warnings on both), the template's
 grounding and partner rules, a two-agent BeaconGrid network where a clerk alone holds the
 irreversible pin, and BYOK through the runtime (Otari, OpenRouter, OpenAI, Anthropic). The
-registry, prober, comparison, benchmark, ledger, playground generator and ZIP writer are
-DOM-free modules, so 144 `node:test`
-tests drive the same code the page runs, against the real runtime registry and the real site
-files. Web Crypto does every hash and signature; no third-party script loads.
+registry, prober, comparison, benchmark, wire trace, 3-origin suite, ledger, playground
+generator and ZIP writer are DOM-free modules, so 160 `node:test` tests drive the same code
+the page runs, against the real runtime registry, the runtime's own bridge client and the
+real site files. Web Crypto does every hash and signature; no third-party script loads.
 
 ### Challenges we ran into
 
@@ -130,7 +135,8 @@ does not know, what it would share.
 
 A generated scaffold passes the official builder with zero warnings. Fieldcraft Optical
 scores 100/100 Attested live across two separate HTTPS origins (`github.io` probing
-`pages.dev`), and a one-byte change to its manifest drops it to Tampered. The library
+`pages.dev`), and a one-byte change to its manifest drops it to Tampered. The 3-Origin Suite
+checks three publisher signatures and three live cross-window reads in one click. The library
 refuses to share a write with `*`. BeaconGrid's two shared reads declare
 `availability: "bridge"` and `callerOrigins: ["*"]` in their own source, so a static
 callerOrigins audit sees exactly what the bridge registers.

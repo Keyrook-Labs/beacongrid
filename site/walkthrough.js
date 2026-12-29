@@ -1,7 +1,7 @@
 // The guided walkthrough: a deterministic, local sequence of the same site actions the
 // Discovery agent calls. No model is involved. Each step shows its call and the real result.
 import { localPeerBase } from "./registry-core.js";
-import { browserBridgeCall } from "./verifier.js";
+import { redactDeep } from "./audit-export.js";
 import { BeaconUI, h } from "./page-ui.js";
 
 export class Walkthrough {
@@ -23,9 +23,10 @@ export class Walkthrough {
         title: "Ask Fieldcraft's bridge for a quote (the read a partner's agent runs)",
         call: () => ["bridge estimate_turnaround", { serviceId: "af-calibration", quantity: 1 }],
         run: async (args) => {
-          const result = await browserBridgeCall(new URL("bridge/action-bridge.html", peer).href, "estimate_turnaround", args);
+          const { result, trace } = await BeaconUI.tracedCall(new URL("bridge/action-bridge.html", peer).href, "estimate_turnaround", args);
           BeaconUI.noteCall(peer, "estimate_turnaround", result.ok);
-          return result;
+          wire.replaceChildren(BeaconUI.wireView(trace, { open: true }));
+          return redactDeep(result);
         },
       },
       {
@@ -54,12 +55,14 @@ export class Walkthrough {
       },
     ];
     const out = document.querySelector("#walk-out");
+    const wire = document.querySelector("#walk-wire");
     const list = document.querySelector("#walk-steps");
     list.replaceChildren(...steps.map((step, i) => {
       const button = h("button", { type: "button", class: "small secondary" }, "Run");
       button.addEventListener("click", async () => {
         const [tool, args] = step.call();
         button.disabled = true;
+        wire.replaceChildren();
         out.textContent = `→ ${tool}(${JSON.stringify(args)})\n…`;
         try {
           const result = await step.run(args);

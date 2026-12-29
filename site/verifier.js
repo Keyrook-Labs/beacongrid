@@ -133,24 +133,33 @@ export async function browserBridgeProbe(bridgeUrl, { timeoutMs = 7000 } = {}) {
   }
 }
 
+/** The runtime's own bridge client, as a partner site's agent uses it. */
+async function testCallClient(bridgeUrl) {
+  const { ActionBridgeClient } = await import("./runtime/action-transport.js");
+  return new ActionBridgeClient(bridgeUrl, "BeaconGrid test call");
+}
+
 /**
  * Run one shared read on a site's bridge, as a partner site's agent would, and return its
  * result. The bridge itself refuses anything but a read in a hidden frame.
+ *
+ * :param options: {timeoutMs: for the handshake and for the answer; createClient: such as
+ *   wire-trace.js's tracedClient, which records the frames}.
  */
-export async function browserBridgeCall(bridgeUrl, name, args = {}, { timeoutMs = 15000 } = {}) {
-  if (typeof window === "undefined") return { ok: false, reason: "Calling a bridge needs a browser." };
-  const { ActionBridgeClient } = await import("./runtime/action-transport.js");
-  const client = new ActionBridgeClient(bridgeUrl, "BeaconGrid test call");
+export async function browserBridgeCall(bridgeUrl, name, args = {}, { timeoutMs = 15000, createClient = testCallClient } = {}) {
+  if (createClient === testCallClient && typeof window === "undefined") return { ok: false, reason: "Calling a bridge needs a browser." };
+  let client = null;
   let timer;
+  const within = (promise) => Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("The bridge did not answer.")), timeoutMs); })]).finally(() => clearTimeout(timer));
   try {
-    await Promise.race([client.connect(false), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("The bridge did not answer.")), timeoutMs); })]);
-    const value = await client.request("execute", { name, args, requestId: `beacongrid-${crypto.randomUUID()}`, slyData: {} });
+    client = await createClient(bridgeUrl);
+    await within(client.connect(false));
+    const value = await within(client.request("execute", { name, args, requestId: `beacongrid-${crypto.randomUUID()}`, slyData: {} }));
     return { ok: true, value };
   } catch (error) {
     return { ok: false, reason: String(error?.message || error) };
   } finally {
-    clearTimeout(timer);
-    client.dispose();
+    client?.dispose();
   }
 }
 

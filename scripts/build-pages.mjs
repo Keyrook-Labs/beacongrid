@@ -40,6 +40,9 @@ if (partnerBaseUrl && partnerBaseUrl.protocol !== "https:") {
 const built = spawnSync(process.execPath, [path.join(ROOT, "scripts", "build-networks.mjs")], { stdio: "inherit" });
 if (built.status !== 0) process.exit(1);
 
+// The hosted Fieldcraft's attestation, kept when nothing it signs has changed.
+const previousAttestation = await readFile(path.join(DOCS, "demo-shop", "attestation.json"), "utf8").catch(() => null);
+
 await rm(DOCS, { recursive: true, force: true });
 await mkdir(DOCS, { recursive: true });
 await cp(path.join(ROOT, "site"), DOCS, { recursive: true });
@@ -112,7 +115,7 @@ for (const site of docsSites) {
   }
 }
 if (failed) process.exit(1);
-for (const site of docsSites) await signSite(site);
+for (const site of docsSites) await signSite(site, { previous: site.keepCurrentAttestation ? previousAttestation : null });
 
 console.log(`\nWrote ${path.relative(ROOT, DOCS)}/: BeaconGrid at index.html, Fieldcraft Optical at demo-shop/, agentify-dom at packages/agentify-dom/.`);
 if (partnerTarget) console.log(`Partner tool points at ${partnerTarget.href}.`);

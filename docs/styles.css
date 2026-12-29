@@ -259,7 +259,36 @@ legend .muted { font-weight: 400; }
 .card-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; }
 .card-foot button.link { padding: 0; }
 .card-compare { display: inline-flex; align-items: baseline; gap: 7px; margin-left: auto; font-size: 12px; }
-.passport-card .call-out { flex: none; }
+.passport-card .call-out { flex: none; max-height: 120px; }
+.audit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+/* Live Wire Trace: one bridge session as the frames it posted, laid out like a protocol log. */
+.wire-slot:empty { display: none; }
+.wire { flex: none; min-width: 0; background: var(--card); border: 1px solid var(--line); border-bottom-color: var(--edge); border-radius: var(--radius-sm); }
+.wire > summary { display: grid; grid-template-columns: auto auto auto minmax(0, 1fr); align-items: center; gap: 2px 8px; padding: 6px 10px; list-style: none; cursor: pointer; background: var(--sunk); border-radius: var(--radius-sm); }
+.wire > summary::-webkit-details-marker { display: none; }
+.wire > summary::before { content: "▸"; font-size: 11px; color: var(--muted); }
+.wire[open] > summary::before { content: "▾"; }
+.wire[open] > summary { border-bottom: 1px solid var(--line-2); border-radius: var(--radius-sm) var(--radius-sm) 0 0; }
+.wire-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
+.wire-brief { justify-self: end; font-size: 11px; color: var(--emerald); white-space: nowrap; }
+.wire-brief.bad { color: var(--crimson); }
+.wire-route { grid-column: 2 / -1; font: 10.5px/1.5 var(--mono); color: var(--ink); overflow-wrap: anywhere; }
+.wire-end { display: inline-block; max-width: 100%; }
+.wire-route b { font-weight: 500; color: var(--muted); }
+.wire-body { display: grid; gap: 5px; padding: 6px 10px 8px; }
+.wire-facts { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; font: 11px/1.5 var(--mono); }
+.wire-facts div { display: flex; gap: 6px; min-width: 0; }
+.wire-facts dt { color: var(--muted); }
+.wire-facts dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.wire-frames { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.wire-frame { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 8px; align-items: start; }
+.wire-name { display: grid; font: 11px/1.45 var(--mono); color: var(--ink-2); }
+.wire-name small { font-size: 9.5px; color: var(--muted); }
+.wire-json { margin: 0; max-height: 50px; overflow: auto; padding: 3px 6px; font: 10.5px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--sunk); border: 1px solid var(--line-2); border-radius: 6px; }
+.wire-hand > span:last-child { font: 10.5px/1.55 var(--mono); color: var(--muted); }
+.wire-more > summary { cursor: pointer; font: 11px var(--mono); color: var(--muted); }
+.wire-more[open] > summary { margin-bottom: 4px; }
 
 /* Bridge benchmark: min, median and max over a caliper scale. */
 .bench { display: grid; gap: 5px; padding: 7px 10px; background: var(--sunk); border: 1px solid var(--line); border-radius: var(--radius-sm); }
@@ -388,6 +417,42 @@ legend .muted { font-weight: 400; }
 .check-cell { display: inline-flex; align-items: center; gap: 6px; }
 .check-cell .mark-dot { margin: 0; }
 .differs-tag { display: inline-block; margin-left: 6px; font: 600 9.5px/15px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--amber); padding: 0 5px; border: 1px solid #fde68a; border-radius: 4px; background: var(--card); white-space: nowrap; }
+
+/* 3-Origin Ecosystem Suite */
+.suite-chip { display: inline-flex; align-items: center; gap: 7px; }
+.origin-marks { display: inline-flex; gap: 2px; }
+.origin-marks i { width: 6px; height: 6px; border: 1.5px solid var(--emerald); border-radius: 1.5px; }
+.verifier.suite-view #probe-url, .verifier.suite-view #probe-button, .verifier.suite-view #probe-quick { display: none; }
+.verifier.suite-view .compare-quick { padding-top: 0; border-top: 0; }
+body[data-tab="verifier"]:has(.verifier.suite-view) { --ribbon: 0px; }
+body[data-tab="verifier"]:has(.verifier.suite-view) .journey { display: none; }
+.suite { display: flex; flex-direction: column; gap: var(--gap); padding-bottom: 4px; }
+.suite-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: center; padding: 12px 20px; }
+.suite-head h2 { font-size: 16px; }
+.suite-head p { margin: 2px 0 0; }
+.suite-head .buttons { justify-content: flex-end; }
+.suite-result { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding-top: 9px; border-top: 1px solid var(--line-2); }
+.suite-verdict { margin: 0; font-size: 12.5px; font-weight: 600; }
+.suite-totals { display: flex; margin: 0; }
+.suite-totals div { padding: 0 12px; border-right: 1px solid var(--line-2); }
+.suite-totals div:last-child { border-right: 0; padding-right: 0; }
+.suite-totals dt { font-size: 11px; color: var(--muted); }
+.suite-totals dd { margin: 0; font-size: 14px; font-weight: 600; }
+.suite-sheet { overflow: hidden; }
+.compare-table.suite-table thead th:first-child { width: 21%; }
+.suite-table thead th:nth-child(2) { width: 11%; }
+.suite-table thead th:nth-child(3) { width: 20%; }
+.suite-table thead th:nth-child(4) { width: 25%; }
+.compare-table.suite-table tbody th, .compare-table.suite-table td { padding-top: 8px; padding-bottom: 8px; }
+.suite-table th strong { display: block; font-weight: 600; font-size: 12.5px; }
+.suite-url { display: block; font-size: 10.5px; font-weight: 400; overflow-wrap: anywhere; }
+.suite-table th button.link { padding: 0; margin-top: 2px; }
+.suite-score { display: grid; justify-items: start; gap: 4px; }
+.suite-score .gauge-num { font-size: 16px; }
+.suite-score .gauge-num small { font-size: 8.5px; margin-top: 0; }
+.suite-table td.tone-warn strong { color: var(--amber); }
+.suite-wires { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); align-items: start; }
+.suite-wire > .empty { margin: 0; padding: 8px 10px; }
 
 /* Ledger page */
 .ledger-page { display: flex; flex-direction: column; gap: var(--gap); }

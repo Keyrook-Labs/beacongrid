@@ -1,5 +1,6 @@
 // Export Audit: a compliance report of one Trust Passport, or of two compared side by side,
-// as Markdown or JSON. No DOM and no network: page-ui.js gathers the inputs and downloads
+// as Markdown or JSON. The Live Wire Trace and the 3-Origin Suite redact and escape with the
+// same functions. No DOM and no network: page-ui.js gathers the inputs and downloads
 // the text, and the Node tests check it. The same inputs always give the same bytes: the
 // times are the probes' and the benchmarks', never the export's.
 //
@@ -27,9 +28,11 @@ export const auditTier = (passport) => TIER_OF[passport.tier] || "Unverified";
 
 const RESULT = { pass: "pass", partial: "warn", warn: "warn", fail: "fail" };
 
-// The scorer's credential shapes, then tokens it does not score and secrets inside URLs.
+// The scorer's credential shapes, then tokens it does not score and secrets inside URLs. The
+// scorer's \b treats "_" as part of a word, so a key glued after one is matched here too.
 const CREDENTIALS = [
   new RegExp(SECRET.source, "gi"),
+  /(?<=_)(?:sk-(?:or-v1-|ant-|proj-)?[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|ghp_[A-Za-z0-9]{30,}|xox[bp]-[A-Za-z0-9-]{12,})/g,
   /\b(?:github_pat_\w{22,}|AKIA[0-9A-Z]{16}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,})/g,
   /\bBearer\s+[\w.~+/=-]{16,}/gi,
   /(?<=:\/\/)[^\s/?#@]+(?=@)/g,
@@ -39,12 +42,33 @@ const CREDENTIALS = [
 /** Replace credential-like values with [redacted]. */
 export const redact = (text) => CREDENTIALS.reduce((out, pattern) => out.replace(pattern, "[redacted]"), String(text));
 
-function redactAll(value) {
-  if (typeof value === "string") return redact(value);
-  if (Array.isArray(value)) return value.map(redactAll);
-  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactAll(item)]));
-  return value;
+// Key names that hold credentials, compared without case or punctuation, and the "tokens"
+// that are public references (HarborQuote's quoteToken is a checkable quote digest).
+const SECRET_KEY = /(apikey|secret|secretkey|password|passwd|passphrase|privatekey|authorization|cookie|credentials?|sessionid|token)$/;
+const PUBLIC_TOKENS = new Set(["quotetoken", "pagetoken", "nexttoken", "nextpagetoken", "continuationtoken"]);
+/** The private members of a JSON Web Key. */
+const JWK_PRIVATE = new Set(["d", "p", "q", "dp", "dq", "qi", "oth", "k"]);
+
+function secretKey(key) {
+  const name = key.toLowerCase().replace(/[^a-z0-9]/g, "");
+  // sly_data carries a caller's private values from agent to agent.
+  return name === "slydata" || (SECRET_KEY.test(name) && !PUBLIC_TOKENS.has(name));
 }
+
+function redactValue(value, hidden) {
+  if (typeof value === "string") return hidden && value ? "[redacted]" : redact(value);
+  if (typeof value === "number") return hidden ? "[redacted]" : value;
+  if (Array.isArray(value)) return value.map((item) => redactValue(item, hidden));
+  if (!value || typeof value !== "object") return value;
+  const jwk = typeof value.kty === "string";
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [redact(key), redactValue(item, hidden || secretKey(key) || (jwk && JWK_PRIVATE.has(key)))]));
+}
+
+/**
+ * A redacted copy of any JSON value: credential-shaped strings, everything under a key that
+ * names a secret or is sly_data, and a private JWK's members become "[redacted]".
+ */
+export const redactDeep = (value) => redactValue(value, false);
 
 /** A target's address without user name, password, query or fragment. */
 function publicUrl(address) {
@@ -78,7 +102,8 @@ function benchmarkRecord(b) {
   };
 }
 
-function auditTarget(p, declared, benchmark, home) {
+/** One passport as the report records it. suite.js records its three sites the same way. */
+export function auditTarget(p, declared, benchmark, home) {
   const url = publicUrl(p.base || p.input);
   const attestation = p.attestation || {};
   const subjects = attestation.subjects || [];
@@ -137,7 +162,7 @@ export function auditReport({ passports, declared = [], benchmarks = [], home = 
     }
     comparison = { verdict, leader, scoreDelta, differingChecks, differingPosture, permalink };
   }
-  return redactAll({
+  return redactDeep({
     type: AUDIT_TYPE,
     generator: "BeaconGrid",
     kind: comparison ? "comparison" : "single",
@@ -159,14 +184,15 @@ const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\
 export const mdText = (value) => String(value ?? "").replace(INVISIBLE, " ").replace(/[\\`*[\]<>|~&]|(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])/g, "\\$&");
 
 /** A code span that the value can neither close early nor use to split a table cell. */
-const mdCode = (value) => `\`${String(value ?? "").replace(INVISIBLE, " ").replace(/`/g, "'").replace(/\|/g, "\\|")}\``;
+export const mdCode = (value) => `\`${String(value ?? "").replace(INVISIBLE, " ").replace(/`/g, "'").replace(/\|/g, "\\|")}\``;
 
-const mdUrl = (url) => (/^https?:\/\/[^\s<>`]+$/.test(url) ? `<${url.replace(/\|/g, "%7C")}>` : mdText(url));
+export const mdUrl = (url) => (/^https?:\/\/[^\s<>`]+$/.test(url) ? `<${url.replace(/\|/g, "%7C")}>` : mdText(url));
 
 /** callerOrigins words, with each ["..."] list as code. */
-const mdScope = (text) => String(text).split(/(\[[^\]]*\])/).map((part, i) => (i % 2 ? mdCode(part) : mdText(part))).join("");
+export const mdScope = (text) => String(text).split(/(\[[^\]]*\])/).map((part, i) => (i % 2 ? mdCode(part) : mdText(part))).join("");
 
-const table = (header, rows) => [header, header.map(() => "---"), ...rows].map((cells) => `| ${cells.join(" | ")} |`).join("\n");
+/** A Markdown table. Cells must already be escaped. */
+export const mdTable = (header, rows) => [header, header.map(() => "---"), ...rows].map((cells) => `| ${cells.join(" | ")} |`).join("\n");
 
 /** What a bridge shares, or why that is not known. */
 const shared = (t, list) => {
@@ -208,7 +234,7 @@ export function auditMarkdown(report) {
   const out = [`# BeaconGrid Trust Audit: ${targets.map((t) => mdText(t.name)).join(" vs ")}`];
   out.push(`Probed live from ${mdText(report.probedFrom || "an unnamed origin")}. Latest probe: ${mdText(report.probedAt)} (UTC).`);
   if (comparison) out.push(`**Verdict:** ${mdText(comparison.verdict)}`);
-  out.push("## Summary", table(["Field", ...peers], SUMMARY.map(([label, cell]) => [label, ...targets.map(cell)])));
+  out.push("## Summary", mdTable(["Field", ...peers], SUMMARY.map(([label, cell]) => [label, ...targets.map(cell)])));
 
   const checkRows = a.checks.map((check, i) => {
     const cells = [String(i + 1), mdText(check.label)];
@@ -217,14 +243,14 @@ export function auditMarkdown(report) {
     return [...cells, ...sides, comparison.differingChecks.includes(check.id) ? "yes" : ""];
   });
   const total = comparison ? ["", "**Score**", ...targets.map((t) => `**${t.score}**`), ""] : ["", "**Score**", "", `**${a.score}**`, a.tier === "Tampered" ? "Capped at 20: the attestation fails." : ""];
-  out.push("## 11-check breakdown", table(comparison ? ["#", "Check", ...peers, "Differs"] : ["#", "Check", "Result", "Points", "Detail"], [...checkRows, total]));
+  out.push("## 11-check breakdown", mdTable(comparison ? ["#", "Check", ...peers, "Differs"] : ["#", "Check", "Result", "Points", "Detail"], [...checkRows, total]));
   if (comparison?.differingChecks.length) {
     out.push("### Where they differ", a.checks.flatMap((check, i) => (comparison.differingChecks.includes(check.id) ? [`- **${mdText(check.label)}**\n${targets.map((t) => `  - ${mdText(t.name)}: ${mdText(t.checks[i].detail)}`).join("\n")}`] : [])).join("\n"));
   }
 
   out.push("## Bridge latency benchmark (3 calls)");
   if (targets.some((t) => t.latencyBenchmark)) {
-    out.push(table(comparison ? ["Peer", ...LATENCY_HEADER] : LATENCY_HEADER, targets.map((t) => (comparison ? [mdText(t.name), ...latencyCells(t)] : latencyCells(t)))));
+    out.push(mdTable(comparison ? ["Peer", ...LATENCY_HEADER] : LATENCY_HEADER, targets.map((t) => (comparison ? [mdText(t.name), ...latencyCells(t)] : latencyCells(t)))));
     const errors = targets.filter((t) => t.latencyBenchmark?.error).map((t) => `- ${mdText(t.name)}: ${mdText(t.latencyBenchmark.error)}`);
     if (errors.length) out.push(errors.join("\n"));
   } else out.push("Not run for this probe.");

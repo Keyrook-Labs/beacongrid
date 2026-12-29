@@ -107,6 +107,7 @@
           <p class="empty muted">Paste any Open Agentic Website address. BeaconGrid reads its public agent files from your browser, asks its action bridge what it shares with this origin, verifies any publisher signature, and scores a Trust Passport. Nothing is sent anywhere else.</p>
         </div>
         <div class="report" id="compare-report" aria-live="polite" hidden></div>
+        <div class="report" id="suite-report" hidden></div>
       </section>
 
       <!-- Trusted peers: the visitor's signed, append-only ledger. -->
@@ -199,6 +200,7 @@
           <p class="walk-label">Deterministic local walkthrough. No AI model is called: each step runs the same site action the agent would call, with the arguments shown, and prints its real result.</p>
           <ol id="walk-steps" class="walk-steps"></ol>
           <pre class="code walk-out" id="walk-out" tabindex="0" aria-live="polite"></pre>
+          <div class="wire-slot" id="walk-wire"></div>
         </aside>
       </section>
     </main>

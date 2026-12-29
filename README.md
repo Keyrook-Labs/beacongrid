@@ -23,20 +23,23 @@ Below BeaconGrid's tabs, a four-step **trust workflow** ribbon (select peer → 
 probe → test-call bridge → pin signed receipt) shows where the focused peer stands and jumps to
 each step. It steps aside while two peers are compared.
 
-## New in v1.6
+## New in v1.7
 
-- **One-click Enterprise Trust Audit Export (`.md` & `.json`):** Export a redacted, deterministic compliance report from any single-peer Trust Passport or side-by-side comparison — including SHA-256 manifest pin, ECDSA P-256 publisher fingerprint, 11-check breakdown, shared bridge actions, `callerOrigins` scope, and 3× latency benchmark metrics.
-- **True 3-origin hosted directory & bridge parity (`partner-config.js`):** Hosted BeaconGrid (`github.io`) now resolves Fieldcraft Optical to `https://fieldcraft-optical.pages.dev/` everywhere — UI directory, local actions, presets, and cross-origin bridge queries — and highlights true 3-origin comparison (`?compare=harborquote`: `github.io` probing `harborquote-peer.pages.dev` vs `fieldcraft-optical.pages.dev`).
-- **Compare Live Peers, 3-call bridge benchmark & `.zip` export (from v1.5):** [PortDesk or HarborQuote against Fieldcraft Optical](#compare-two-live-peers), [min / median / max round-trip benchmark](#bridge-latency-benchmark), and [Download .zip](#playground-templates) dependency-free scaffold export.
+- **[Live Wire Trace](#live-wire-trace):** every bridge call BeaconGrid's page makes now shows its `postMessage` session: caller origin → target origin, `action`, `params`, `roundTripMs`, `status` and the redacted request and response frames.
+- **[Verify 3-Origin Suite](#3-origin-ecosystem-suite):** one click (or `?suite=3origin`) probes BeaconGrid, Fieldcraft Optical and HarborQuote, calls a shared read on each bridge, and scores them side by side, with a redacted **Export Suite Audit (.md)**.
+- **Export Audit on the passport card:** **Export Audit (.md)** and **(.json)** now sit on the Directory's Trust Passport, not only in the Verifier.
+- **Safe rebuilds:** `npm run build:pages` keeps Fieldcraft Optical's attestation byte for byte while its signed files, origins and key are unchanged, so the deployed copy stays in step.
+- **From v1.6 and v1.5:** hosted `partner-config.js` parity, the Trust Audit export, [Compare Live Peers](#compare-two-live-peers), the [3-call bridge benchmark](#bridge-latency-benchmark) and [Download .zip](#playground-templates).
 
-![BeaconGrid directory with the ecosystem strip and a live Trust Passport for Fieldcraft Optical](docs_dev/screenshot-beacongrid.png)
+![BeaconGrid directory: the ecosystem strip with Verify 3-Origin Suite, and Fieldcraft Optical's live Trust Passport with Export Audit, the 3-call benchmark and the Live Wire Trace to fieldcraft-optical.pages.dev](docs_dev/screenshot-beacongrid.png)
 
 ![Fieldcraft Optical, built with agentify-dom](docs_dev/screenshot-fieldcraft.png)
 
 ## Ecosystem strip and live audit
 
 Above the directory list, a strip shows how many listed sites are CORS-reachable,
-peer-callable, blocked or invalid. Under it, **Most-declared actions** ranks the six action
+peer-callable, blocked or invalid. Its **Verify 3-Origin Suite** button runs the
+[suite](#3-origin-ecosystem-suite). Under it, **Most-declared actions** ranks the six action
 names that the most listed sites declare in their manifests (a site counts once per name).
 Each is a filter: click `get_desk_state` to list every site that declares exactly that
 action, and click it again to clear.
@@ -44,6 +47,57 @@ action, and click it again to clear.
 **Audit Random Live Peer** picks one of the CORS-reachable sites in the snapshot at random,
 never the one already selected, and runs the live 11-check probe on it from the visitor's
 browser.
+
+## Live Wire Trace
+
+Under **Test-call bridge**, **Benchmark bridge (3×)**, each Verifier **Test-call**, the
+comparison's benchmark and the walkthrough's bridge step, a collapsible trace shows what
+crossed between the two windows:
+
+- **caller → target.** The target origin is the `event.origin` of the bridge's `ready`
+  message. The browser sets it, so the peer cannot forge it. A call to BeaconGrid's own
+  bridge says **same origin**.
+- `action`, `params`, `roundTripMs` per call, `status` (`ok`, `refused` or `no answer`) and
+  the handshake.
+- **Frames** as one-line JSON with their size in bytes: `ready`, then each `execute` request
+  and its response on the `MessagePort`. The `connect` message that hands over the port
+  cannot be read back from another origin's window, so the trace describes it instead of
+  printing it.
+
+`site/wire-trace.js` taps the runtime's own `ActionBridgeClient` from outside, so
+`runtime/` stays unchanged. Before anything is stored or shown, `redactDeep` in
+`site/audit-export.js` replaces credential-shaped strings, values under keys such as
+`api_key`, `token`, `password` or `cookie`, everything in `sly_data` and a private JWK's
+members with `[redacted]`. The call still receives the real data. Public references such as
+HarborQuote's `quoteToken` stay readable.
+
+## 3-Origin Ecosystem Suite
+
+**Verify 3-Origin Suite** in the ecosystem strip, or the permalink
+<https://keyrook-labs.github.io/beacongrid/?suite=3origin>, runs all three sites at once:
+the 11-check probe, then one shared read over each action bridge. The scorecard lists
+origin, Trust Score, ECDSA P-256 attestation, shared bridge actions and status, with a wire
+trace for each site.
+
+| Status | Meaning |
+| --- | --- |
+| Verified | Attested on its own origin, its bridge answered a live read, and no write is shared with another origin |
+| Review | Read and scored, with something from Verified missing, and the row says what |
+| Failed | The site could not be read, its attestation fails, or its bridge did not answer the live read |
+
+**Export Suite Audit (.md)** saves `beacongrid-suite-audit-3origin.md`: the verdict,
+scorecard, live calls, digests, key fingerprints and any check below full marks, redacted
+and with everything from a probed site escaped.
+
+| Site | Hosted page | Local page |
+| --- | --- | --- |
+| BeaconGrid | `keyrook-labs.github.io/beacongrid/` | the page's own folder |
+| Fieldcraft Optical | `fieldcraft-optical.pages.dev` (`partner-config.js`) | `localhost:8083` with `npm run serve` |
+| HarborQuote | `harborquote-peer.pages.dev` | `harborquote-peer.pages.dev` (no local copy here) |
+
+`npm run serve` on the default ports serves copies whose attestations name those ports.
+On other ports, or from a local copy of `docs/`, an attestation names another origin and
+the row reads **Review**. The model is in `site/suite.js` (no DOM, tested in Node).
 
 ## Playground templates
 
@@ -168,7 +222,7 @@ Node 22 or newer. From this folder:
 npm install            # esbuild only, to minify agentify-dom (dev dependency)
 npm run build:networks # build agentify-dom, run the official builder on both sites, sign both
 npm run serve          # BeaconGrid http://127.0.0.1:8082 · Fieldcraft http://localhost:8083
-npm test               # 144 node:test tests
+npm test               # 160 node:test tests
 npm run verify         # library check + builder --check on both sites + tests
 ```
 
@@ -216,6 +270,9 @@ site/                      BeaconGrid (network: beacongrid)
   passport-share.js        ?probe= validation, README badge, passport JSON report (no DOM)
   compare.js               side-by-side passport diff, presets, declared callerOrigins (no DOM)
   bridge-bench.js          the 3-call bridge benchmark and its math (no DOM)
+  wire-trace.js            records each bridge session's frames, redacted (no DOM)
+  suite.js                 the 3-Origin Suite: addresses, scoring, Markdown export (no DOM)
+  audit-export.js          the audit export, and the redaction the trace and suite share (no DOM)
   zip-store.js             the playground's store-mode ZIP writer (no DOM)
   journey.js               the four-step trust workflow ribbon's state (no DOM)
   site-actions.js          registers the 5 page actions
@@ -300,7 +357,9 @@ that finds a different manifest digest shows as a rotation in the preview.
 `links.json`, `agent-mcp.json`, `bridge/agent-manifest.json`, `bridge/bridge-actions.js`
 and `site-actions.js` into `attestation.json`, with keys kept in `.keys/` (git-ignored,
 never published; a fresh clone makes its own). Fieldcraft's page verifies its own
-attestation on load, as any other site can.
+attestation on load, as any other site can. BeaconGrid is signed afresh on every build.
+Fieldcraft keeps its attestation while the signed files, publisher, origins and key are
+unchanged, because it is deployed on its own host.
 
 ## MVP Profile 0.3 conformance
 
@@ -372,6 +431,8 @@ for the [NANDA Index](https://nandaindex.org/) or a pull request to `agentic_web
   agent's instructions are honest; the agent says so.
 - The ledger and its key live in one browser profile; clearing site data removes them.
 - The bridge check and test-calls need a browser; in Node they are reported as unchecked.
+- The Wire Trace covers the page's own bridge calls. Partner calls made by the Discovery
+  agent run inside the unchanged runtime and are not traced.
 - A live probe of another site makes the browser log a console error for each optional file
   that site does not publish (or serves without CORS). The passport scores it as missing.
 - The runtime's limits apply: `write` actions run without a dialog; partner calls are

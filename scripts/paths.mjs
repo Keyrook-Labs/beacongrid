@@ -33,6 +33,8 @@ export const SITES = [
     network: "fieldcraft",
     publisher: { name: "Fieldcraft Optical", contact: "bench@fieldcraft-optical.example" },
     origins: ["http://localhost:8083", "http://127.0.0.1:8083"],
+    // Deployed on its own host, so a rebuild keeps its attestation while the signed facts hold.
+    keepCurrentAttestation: true,
   },
 ];
 
