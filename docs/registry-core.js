@@ -44,7 +44,7 @@ export function snapshotTier(entry) {
   return "unreachable";
 }
 
-/** Sort order: local and featured peers, then peer-callable, reachable, the rest. */
+/** Sort order: local and featured peers, then bridge declared, other reachable, the rest. */
 export function rank(entry) {
   if (entry.local) return 0;
   if (entry.featured) return 1;
@@ -72,14 +72,17 @@ export function topDeclaredActions(entries, limit = 6) {
 }
 
 /**
- * A random site the snapshot read with CORS, for a live audit. The local demo peer is not
- * in the pool: its snapshot tier is "local-peer".
+ * A random site the snapshot read with CORS, for a live audit. It picks among those whose
+ * snapshot declares a bridge, and among all of them only when none does. The local demo peer
+ * is not in the pool: its snapshot tier is "local-peer".
  *
  * :param options: {exclude: an entry id to skip, random: returns a number in [0, 1)}.
  * :return: The entry, or null when there is none to pick.
  */
 export function pickReachablePeer(entries, { exclude = null, random = Math.random } = {}) {
-  const pool = entries.filter((e) => snapshotTier(e) === "reachable" && e.id !== exclude);
+  const reachable = entries.filter((e) => snapshotTier(e) === "reachable" && e.id !== exclude);
+  const bridged = reachable.filter((e) => e.snapshot.bridgeShares);
+  const pool = bridged.length ? bridged : reachable;
   return pool.length ? pool[Math.floor(random() * pool.length)] : null;
 }
 
@@ -179,6 +182,8 @@ export class TrustLedger {
     this.store = store;
     this.key = key;
     this.receipts = store.load();
+    /** Settles when the last queued write is done: the next one waits for it. */
+    this.queue = Promise.resolve();
   }
 
   get version() { return this.receipts.length; }
@@ -199,7 +204,23 @@ export class TrustLedger {
     return [...latest.values()].filter((r) => r.payload.kind === "pin");
   }
 
-  async append(fields) {
+  /**
+   * Sign and store one receipt. Writes take turns, so calls made together cannot take the
+   * same seq or chain to the same receipt. A failed write does not hold up the next one.
+   *
+   * :param fields: The receipt's own payload fields.
+   * :param expectedVersion: Optional. Write only if the ledger is still at this version when
+   *   the turn comes.
+   * :return: The receipt, or null when the ledger had moved on.
+   */
+  append(fields, expectedVersion) {
+    const turn = this.queue.then(() => (expectedVersion === undefined || expectedVersion === this.version ? this.write(fields) : null));
+    this.queue = turn.catch(() => {});
+    return turn;
+  }
+
+  /** One queued write. Call append(). */
+  async write(fields) {
     const pair = await this.key.pair();
     const jwk = await publicJwk(pair.publicKey);
     const prev = this.receipts[this.receipts.length - 1];
@@ -357,6 +378,8 @@ export class TrustRegistry {
     if (passport.score < MIN_PIN_SCORE) blockers.push(`Trust score ${passport.score} is under ${MIN_PIN_SCORE}.`);
     const current = this.ledger.latestFor(passport.base);
     const pinned = current?.payload.kind === "pin" ? current.payload : null;
+    // A pin records a publisher key only when its attestation covers this manifest on this origin.
+    const attested = passport.checks.some((c) => c.id === "attestation" && c.status === "pass");
     if (pinned && pinned.manifestSha256 === passport.manifestSha256) blockers.push(`Already pinned at this manifest digest (receipt ${current.payload.seq}).`);
     const summary = {
       version,
@@ -364,7 +387,7 @@ export class TrustRegistry {
       networkName: passport.networkName || null,
       manifestSha256: passport.manifestSha256,
       networkSha256: passport.networkSha256 || null,
-      publisherKeyFingerprint: passport.attestation?.ok ? passport.attestation.keyFingerprint : null,
+      publisherKeyFingerprint: attested ? passport.attestation.keyFingerprint : null,
       trustScore: passport.score,
       tier: passport.tier,
       tierLabel: passport.tierLabel,
@@ -383,7 +406,8 @@ export class TrustRegistry {
    */
   async commit({ url, expectedVersion, expectedManifestSha256 } = {}) {
     const check = await this.preview({ url });
-    if (expectedVersion !== this.version) return { ok: false, field: "expectedVersion", reason: `The ledger changed since the preview: version ${this.version}, not ${expectedVersion}. Run the preview again.`, version: this.version };
+    const moved = () => ({ ok: false, field: "expectedVersion", reason: `The ledger changed since the preview: version ${this.version}, not ${expectedVersion}. Run the preview again.`, version: this.version });
+    if (expectedVersion !== this.version) return moved();
     if (check.manifestSha256 && check.manifestSha256 !== expectedManifestSha256) return { ok: false, field: "expectedManifestSha256", reason: `The manifest changed since the preview: it is now sha256 ${check.manifestSha256}. Run the preview again and show the visitor the new digest.`, manifestSha256: check.manifestSha256, version: this.version };
     if (!check.ok) return check;
     const receipt = await this.ledger.append({
@@ -397,7 +421,8 @@ export class TrustRegistry {
       trustScore: check.trustScore,
       tier: check.tier,
       at: this.now().toISOString(),
-    });
+    }, expectedVersion);
+    if (!receipt) return moved(); // another write took this version while this one waited
     this.emit("pin", receipt);
     return { ok: true, pinned: check.base, seq: receipt.payload.seq, manifestSha256: check.manifestSha256, trustScore: check.trustScore, tier: check.tier, receiptSha256: receipt.receiptSha256, ledgerKeyFingerprint: receipt.payload.ledgerKeyFingerprint, version: this.version };
   }

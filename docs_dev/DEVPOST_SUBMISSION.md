@@ -65,11 +65,11 @@ directory, a trust component, and a reusable library.
 **Directory.** All 358 sites in the official `agentic_websites.md`, plus our three live
 peers (Fieldcraft Optical, and PortDesk and HarborQuote as featured peers, probed from
 their real HTTPS manifests and tagged as not on the official list), searchable by words, by declared action name (from each site's own manifest), by category
-and by whether its bridge shares actions. Its two directory reads are shared through the
+and by whether it declares a bridge. **Bridge declared** is a snapshot fact read from each site's manifests; the live probe and the 3-Origin Suite are what call a bridge. Its two directory reads are shared through the
 action bridge with `callerOrigins: ["*"]`, so any other agentic site can ask BeaconGrid to
 find peers. An ecosystem strip ranks the six action names the most sites declare, each a
-one-click filter, and **Audit Random Live Peer** picks a CORS-reachable site at random and
-probes it live.
+one-click filter, and **Audit Random Live Peer** picks a CORS-reachable site that declares a
+bridge at random and probes it live.
 
 **Live prober and Trust Passport.** From the visitor's browser, with no credentials,
 BeaconGrid reads a site's `agent-manifest.json`, network, `links.json`, discovery files and
@@ -79,6 +79,13 @@ publisher signature over the agent files; and scores 11 transparent checks summi
 100. It flags writes shared with `*`, credentials in public files, open peer policies and
 tampered files, and it tells "CORS blocked" apart from "host down". A check it could not
 run earns nothing.
+
+The attestation is **origin-bound publisher self-attestation**, not a certificate: the
+publisher signs with its own key, and no certificate authority vouches for it. A site is
+**Attested** only when the attestation names the probed origin and covers its manifest and
+network file. It shows the files are unchanged since that key signed them, not who holds the
+key. For that, BeaconGrid relies on trust on first use: the Trusted Peers Ledger pins the key
+fingerprint the visitor saw.
 
 **Guided trust workflow and side-by-side comparison.** A four-step ribbon (select peer, live
 11-check probe, test-call bridge, pin signed receipt) shows where a peer stands and jumps to
@@ -104,15 +111,17 @@ attestation status, score as `X/100` and all 11 checks.
 
 **Trusted Peers Ledger.** Pinning re-runs the check live, refuses a stale version or a
 manifest that changed since the preview, and signs a receipt that binds the site to its
-manifest SHA-256 with a non-extractable key kept in the browser. Receipts chain by digest;
-revocation appends a new receipt.
+manifest SHA-256 with a non-extractable key kept in the browser. The receipt also records the
+publisher key fingerprint when the attestation passes (trust on first use; a later key change
+is not yet flagged). Receipts chain by digest and are written one at a time; revocation
+appends a new receipt.
 
-**agentify-dom.** A 14,996-byte, zero-dependency ES module. Add `data-oaw-action`,
+**agentify-dom.** A 14,914-byte, zero-dependency ES module. Add `data-oaw-action`,
 `data-oaw-effect`, `data-oaw-param` and `data-oaw-state` to a page, or pass JS specs, and
 get page methods that return `{ok}` or `{ok: false, field, reason}`, runtime-safe JSON
 Schemas, automatic `expectedVersion` and `expectedTotalCents` guards on irreversible
-actions, a confirmation hook that refuses before any dialog opens, ECDSA P-256 attestation
-signing and verification, and a scaffold generator whose output passes the official
+actions, one change at a time (two calls made at once run the handler once), a confirmation hook
+that refuses before any dialog opens, ECDSA P-256 attestation signing and verification, and a scaffold generator whose output passes the official
 `build_network.mjs` with 0 errors and 0 warnings. BeaconGrid has a playground tab for it,
 with three starters (Corner Bakery, Dental Clinic, Export Freight Desk) that run live, pass
 8 in-browser checks and pass the official builder. The freight desk also generates a bridge
@@ -136,7 +145,7 @@ networks built with the skill's builder (0 errors, 0 warnings on both), the temp
 grounding and partner rules, a two-agent BeaconGrid network where a clerk alone holds the
 irreversible pin, and BYOK through the runtime (Otari, OpenRouter, OpenAI, Anthropic). The
 registry, prober, comparison, benchmark, wire trace, 3-origin suite, ledger, playground
-generator, action runner and ZIP writer are DOM-free modules, so 180 `node:test` tests drive
+generator, action runner and ZIP writer are DOM-free modules, so 193 `node:test` tests drive
 the same code the page runs, against the real runtime registry, the runtime's own bridge
 client and the real site files. Web Crypto does every hash and signature; no third-party
 script loads.
@@ -182,17 +191,18 @@ JavaScript (ES modules), Web Crypto (ECDSA P-256, SHA-256), agentify-website run
 
 ## Optional Community Tool, field #29988 (Description of any additional tools or services you built)
 
-**agentify-dom** (14,996-byte zero-dependency ES module, MIT) turns any static web page into an Open Agentic Website in about 15 lines. It works with the official
+**agentify-dom** (14,914-byte zero-dependency ES module, MIT) turns any static web page into an Open Agentic Website in about 15 lines. It works with the official
 agentify-website runtime unchanged. Mark up forms with `data-oaw-action`,
 `data-oaw-effect="read|write|irreversible"`, `data-oaw-param` and `data-oaw-state`, or pass
 JS action specs to `createDomAgent()`. You get: page methods the page and the agent share,
 returning `{ok}` or `{ok:false, field, reason}` instead of throwing; JSON Schemas that pass
 the runtime's restricted checker; automatic `expectedVersion` and `expectedTotalCents`
-guards plus a read-only pre-check on every irreversible action; a drop-in
+guards plus a read-only pre-check on every irreversible action; one change at a time, so two
+calls made together cannot both run; a drop-in
 `engine.onActionConfirm` that refuses with the site's reason before any dialog;
 `definitions()` for bridges that refuses to share writes with `*`; ECDSA P-256
-`signManifestAttestation()` / `verifyManifestAttestation()` so a site can prove who
-published its agent files; and `generateAgenticScaffold()`, which writes the `.hocon`,
+`signManifestAttestation()` / `verifyManifestAttestation()` so a site can self-attest its
+agent files, and a verifier can tell they are unchanged since that key signed them; and `generateAgenticScaffold()`, which writes the `.hocon`,
 `agent-manifest.json`, `site-actions.js` and `links.json` that pass `build_network.mjs` with
 0 errors and 0 warnings. Try it in BeaconGrid's agentify-dom tab, which runs each action with
 valid or refused arguments and downloads a ready-to-run `.zip` of the site, or see Fieldcraft

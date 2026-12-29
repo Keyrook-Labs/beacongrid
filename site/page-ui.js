@@ -52,6 +52,8 @@ const ATTESTATION_LABEL = {
   absent: ["None published", "bad"], tampered: ["Tampered", "bad"], invalid: ["Invalid", "bad"], unchecked: ["Not checked", "warn"],
 };
 const SUITE_BADGE = { verified: "ok", review: "tier-partial", failed: "bad" };
+/** What the snapshot's "Bridge declared" means: a manifest was read, no bridge was called. */
+const BRIDGE_DECLARED = "Snapshot check of the manifest's bridge declaration: the site declares an action bridge and the bridge's manifest names an actions module. No bridge was called. Probe live or Verify 3-Origin Suite calls it live";
 const STEP_MARK = { done: "✓", failed: "!", skipped: "–" };
 const STEP_STATE = { done: "done", current: "current step", todo: "to do", failed: "failed", skipped: "not available" };
 /** Where each journey step happens, in the directory's inspector and in a full report. */
@@ -228,11 +230,11 @@ export class BeaconUI {
     const items = [
       ["Listed", summary.indexed],
       ["Reachable", summary.tiers.reachable || 0],
-      ["Callable", summary.callableByPeers],
+      ["Bridge declared", summary.callableByPeers, `${BRIDGE_DECLARED}.`],
       ["Snapshot", DIRECTORY_META.snapshotAt.slice(0, 10)],
       ["Ledger", `v${BeaconUI.registry.version}`],
     ];
-    $("#registry-meta").replaceChildren(...items.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", { class: "mono" }, String(v)))));
+    $("#registry-meta").replaceChildren(...items.map(([k, v, title]) => h("div", { title }, h("dt", {}, k), h("dd", { class: "mono" }, String(v)))));
     $("#ledger-count").textContent = String(pins);
   }
 
@@ -305,37 +307,39 @@ export class BeaconUI {
 
   /**
    * The ecosystem health strip: every listed site in one proportional bar. Segments do not
-   * overlap: peer-callable sites, other reachable sites, blocked (no CORS or HTTP error),
-   * invalid manifests. Each legend item filters the list. Beside the bar, a live audit of a
-   * random reachable site; below, the most-declared actions, each a filter.
+   * overlap: sites that declare a bridge, other reachable sites, blocked (no CORS or HTTP
+   * error), invalid manifests. These are snapshot facts, and each legend item filters the
+   * list. Beside the bar, the 3-Origin Suite (the primary action, which calls bridges live) and
+   * a live audit of a random site; below, the most-declared actions, each a filter.
    */
   static renderHealth(summary) {
     const entries = BeaconUI.registry.entries;
     const tierOf = (e) => snapshotTier(e);
     const blockedTiers = ["cors-missing", "unreachable"];
     const segments = [
-      { key: "callable", label: "Peer-callable", n: entries.filter((e) => e.snapshot?.bridgeShares).length, hint: "Reachable, and its action bridge shares reads with any origin", apply: () => BeaconUI.setHealthFilter({ callable: true }) },
-      { key: "reachable", label: "Reachable only", n: entries.filter((e) => !e.snapshot?.bridgeShares && ["reachable", "local-peer"].includes(tierOf(e))).length, hint: "Manifest readable cross-origin; bridge shares nothing", apply: () => BeaconUI.setHealthFilter({ tiers: ["reachable"] }) },
+      { key: "callable", label: "Bridge declared", n: entries.filter((e) => e.snapshot?.bridgeShares).length, hint: BRIDGE_DECLARED, apply: () => BeaconUI.setHealthFilter({ callable: true }) },
+      { key: "reachable", label: "Reachable only", n: entries.filter((e) => !e.snapshot?.bridgeShares && ["reachable", "local-peer"].includes(tierOf(e))).length, hint: "Manifest readable cross-origin; the snapshot found no bridge with an actions module", apply: () => BeaconUI.setHealthFilter({ tiers: ["reachable"] }) },
       { key: "blocked", label: "Blocked", n: entries.filter((e) => !e.snapshot?.bridgeShares && blockedTiers.includes(tierOf(e))).length, hint: "No CORS header, or an HTTP error", apply: () => BeaconUI.setHealthFilter({ tiers: blockedTiers }) },
       { key: "invalid", label: "Invalid JSON", n: entries.filter((e) => !e.snapshot?.bridgeShares && tierOf(e) === "invalid").length, hint: "agent-manifest.json is not valid JSON", apply: () => BeaconUI.setHealthFilter({ tiers: ["invalid"] }) },
     ];
     const total = entries.length || 1;
     const reachable = summary.tiers.reachable || 0;
+    const auditable = entries.filter((e) => tierOf(e) === "reachable" && e.snapshot.bridgeShares).length;
     const bad = entries.filter((e) => [...blockedTiers, "invalid"].includes(tierOf(e))).length;
     const pct = (n) => `${((n / total) * 100).toFixed(1)}%`;
-    const stat = (n, label, tone) => h("div", { class: `kpi ${tone}` }, h("span", { class: "kpi-n mono" }, String(n)), h("span", { class: "kpi-label" }, label));
+    const stat = (n, label, tone, title) => h("div", { class: `kpi ${tone}`, title }, h("span", { class: "kpi-n mono" }, String(n)), h("span", { class: "kpi-label" }, label));
     const top = topDeclaredActions(entries);
     $("#dir-health").replaceChildren(
       h("div", { class: "kpis" },
         stat(reachable, "CORS-reachable", "tone-reach"),
-        stat(summary.callableByPeers, "Peer-callable", "tone-good"),
+        stat(summary.callableByPeers, "Bridge declared", "tone-good", `${BRIDGE_DECLARED}.`),
         stat(bad, "Blocked or invalid", "tone-bad"),
       ),
       h("div", { class: "bar-row" },
         h("div", { class: "seg-bar", role: "img", "aria-label": segments.map((s) => `${s.n} ${s.label}`).join(", ") },
           segments.filter((s) => s.n).map((s) => h("span", { class: `seg seg-${s.key}`, style: `flex-grow:${s.n}`, title: `${s.n} ${s.label} (${pct(s.n)})` }))),
-        h("button", { type: "button", class: "small", id: "audit-random", title: `Pick one of the ${reachable} CORS-reachable sites at random and probe it live`, on: { click: () => BeaconUI.auditRandomPeer() } }, "Audit Random Live Peer"),
-        h("button", { type: "button", class: "secondary small suite-chip", id: "verify-suite", title: "Probe BeaconGrid, Fieldcraft Optical and HarborQuote live, call a shared read on each bridge, and score the three side by side", on: { click: () => BeaconUI.runSuite() } },
+        h("button", { type: "button", class: "secondary small", id: "audit-random", title: `Pick one of the ${auditable} CORS-reachable sites that declare a bridge at random and probe it live`, on: { click: () => BeaconUI.auditRandomPeer() } }, "Audit Random Live Peer"),
+        h("button", { type: "button", class: "small suite-chip", id: "verify-suite", title: "Probe BeaconGrid, Fieldcraft Optical and HarborQuote live, call a shared read on each bridge, and score the three side by side", on: { click: () => BeaconUI.runSuite() } },
           h("span", { class: "origin-marks", "aria-hidden": "true" }, h("i"), h("i"), h("i")), "Verify 3-Origin Suite"),
       ),
       h("div", { class: "seg-legend" }, segments.map((s) => h("button", { type: "button", class: "legend-item", title: `${s.hint}. Show only these.`, on: { click: s.apply } },
@@ -437,7 +441,7 @@ export class BeaconUI {
         h("td", {}, h("span", { class: "site-name" }, e.name, e.local ? h("span", { class: "local-tag mono" }, "this repo") : e.featured ? h("span", { class: "local-tag mono", title: "A Keyrook Labs peer, not on the official list" }, "featured") : null), h("span", { class: "site-host mono" }, hostOf(e.base))),
         h("td", { class: "cat" }, e.category),
         h("td", {}, badge(`snap-${tier}`, TIER_LABEL[tier])),
-        h("td", { class: "num mono" }, tools ? `${tools}${e.snapshot.bridgeShares ? " ⇄" : ""}` : "—"),
+        h("td", { class: "num mono", title: e.snapshot?.bridgeShares ? "Bridge declared" : null }, tools ? `${tools}${e.snapshot.bridgeShares ? " ⇄" : ""}` : "—"),
       );
       return row;
     });
@@ -485,7 +489,7 @@ export class BeaconUI {
       ),
       h("p", { class: "insp-desc" }, entry.description),
       h("div", { id: "insp-passport", class: `passport-card tone-${scoreTone(passport)}` }, BeaconUI.passportCard(entry, passport)),
-      view.declaredActions.length ? h("div", { class: "chips" }, h("span", { class: "chips-label" }, view.callableByPeers ? "Declared actions · bridge shares reads" : "Declared actions"), ...view.declaredActions.map((a) => h("code", { class: "chip" }, a))) : null,
+      view.declaredActions.length ? h("div", { class: "chips" }, h("span", { class: "chips-label" }, view.callableByPeers ? "Declared actions · bridge declared" : "Declared actions"), ...view.declaredActions.map((a) => h("code", { class: "chip" }, a))) : null,
       h("dl", { class: "kv compact" }, facts.map(([k, v, cls]) => [h("dt", {}, k), h("dd", { class: cls || "", title: k.includes("SHA") ? snap.manifestSha256 || "" : v }, v)])),
     );
   }
@@ -852,7 +856,7 @@ export class BeaconUI {
         h("dt", {}, "Key"), h("dd", { class: "mono hash" }, a.keyFingerprint || "—"),
         h("dt", {}, "Signature"), h("dd", {}, a.signatureValid ? badge("ok", "ECDSA P-256 valid") : badge("bad", "invalid")),
         h("dt", {}, "Issued"), h("dd", { class: "mono" }, a.issuedAt || "—"),
-        h("dt", {}, "Origins"), h("dd", { class: "mono" }, a.origins?.join(", ") || "any"),
+        h("dt", {}, "Origins"), h("dd", { class: "mono" }, a.origins?.join(", ") || "none"),
       ),
       h("table", { class: "files" }, h("tbody", {}, (a.subjects || []).map((s) => h("tr", {},
         h("td", { class: "mono" }, s.path),

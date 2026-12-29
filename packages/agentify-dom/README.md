@@ -1,7 +1,7 @@
 # agentify-dom
 
 Turn an ordinary static web page into an **Open Agentic Website** that other agents can call.
-One zero-dependency ES module, 14,996 bytes (`agentify-dom.js`, minified from
+One zero-dependency ES module, 14,914 bytes (`agentify-dom.js`, minified from
 [`src/agentify-dom.js`](src/agentify-dom.js)). MIT.
 
 It produces exactly what the
@@ -81,6 +81,9 @@ Returns `{page, check, definitions, registerActions, confirmHook, bindForms, onC
   `write` or `irreversible`. A read that throws returns `ok: false`. An irreversible run that
   throws returns `{ok: false, outcome: "unknown"}` on the page, and throws for the runtime,
   which reports outcome `unknown` ("may have happened, do not retry").
+  One change runs at a time: a `write` or `irreversible` call made while another is in flight
+  returns `{ok: false, field: "expectedVersion", reason: "Another action is already in
+  progress. Read the state again."}`. Reads are not held.
 - `definitions({only, availability, callerOrigins})`: runtime definitions. For a bridge:
   `definitions({only: ["list_prices"], availability: "bridge", callerOrigins: ["*"]})`.
   It throws if you try to share a `write` or `irreversible` action with `"*"`.
@@ -104,6 +107,10 @@ const verdict = await verifyManifestAttestation(attestation, async (path) => fet
 The signature covers the canonical JSON (sorted keys) of the payload: type, publisher,
 origins, issue time, public JWK, its `sha256:` fingerprint, and the SHA-256 of every file.
 Changing one byte of a file, the publisher name, or swapping the key fails verification.
+An attestation with no files, or an empty or repeated path, fails. `verifyManifestAttestation`
+does not know which origin or files you expect, so check `origins` and `subjects` yourself:
+BeaconGrid requires the probed origin, `agent-manifest.json` and the network file.
+
 Publish the result as `attestation.json` next to `agent-manifest.json`; BeaconGrid looks
 for it there. Keep the private key off the web host.
 
@@ -119,8 +126,9 @@ for it there. Keep the private key off the web host.
   Make anything the visitor cannot undo `irreversible`.
 - The declarative scanner reads `select`, `checkbox`, `number`, `date`, `email` and text
   inputs. Anything richer needs a JS spec.
-- An attestation proves who signed the files and that they have not changed. It says
-  nothing about whether the agent's instructions are safe.
+- An attestation is self-attestation. It proves that one key signed these files and that they
+  have not changed since. It does not prove who holds the key: no certificate authority is
+  involved. It says nothing about whether the agent's instructions are safe.
 
 ## Build
 

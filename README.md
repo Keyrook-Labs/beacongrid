@@ -9,9 +9,9 @@ working system:
 
 | Prompt | What BeaconGrid ships |
 | --- | --- |
-| A directory or discovery agent that lets agents find each other | A directory of all 358 sites in the official [`agentic_websites.md`](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/agentic_websites.md) plus our live peers (Fieldcraft Optical, PortDesk, HarborQuote), searchable by words, declared action, category and "callable by peers", and **itself callable by other agentic sites** through its action bridge (`search_agent_directory`, `get_registry_state`, `callerOrigins: ["*"]`) |
+| A directory or discovery agent that lets agents find each other | A directory of all 358 sites in the official [`agentic_websites.md`](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/agentic_websites.md) plus our live peers (Fieldcraft Optical, PortDesk, HarborQuote), searchable by words, declared action, category and "bridge declared", and **itself callable by other agentic sites** through its action bridge (`search_agent_directory`, `get_registry_state`, `callerOrigins: ["*"]`) |
 | A trust or identity component that lets agents verify who they're talking to | A browser-side prober that reads a site's public agent files, asks its action bridge what it shares, verifies an **ECDSA P-256 publisher attestation**, and scores a transparent **Trust Passport (0–100)** with a SHA-256 manifest pin; plus a signed, append-only **Trusted Peers Ledger** |
-| A reusable JavaScript library that turns any web page into an agent | [`packages/agentify-dom`](packages/agentify-dom/): 14,996 bytes, zero dependencies. `data-oaw-*` attributes or JS specs become runtime actions with schema, refusals, version and total guards, attestation signing and a scaffold that passes the official `build_network.mjs` with 0 errors and 0 warnings |
+| A reusable JavaScript library that turns any web page into an agent | [`packages/agentify-dom`](packages/agentify-dom/): 14,914 bytes, zero dependencies. `data-oaw-*` attributes or JS specs become runtime actions with schema, refusals, version and total guards, attestation signing and a scaffold that passes the official `build_network.mjs` with 0 errors and 0 warnings |
 
 The second site, **Fieldcraft Optical** (`demo-shop/`), is a camera repair bench built
 with `agentify-dom`. BeaconGrid's agent can probe it, pin it and ask it for a quote, and
@@ -23,10 +23,12 @@ Below BeaconGrid's tabs, a four-step **trust workflow** ribbon (select peer → 
 probe → test-call bridge → pin signed receipt) shows where the focused peer stands and jumps to
 each step. It steps aside while two peers are compared.
 
-## New in v1.8
+## New in v1.9
 
-- **[Run Generated Action](#run-generated-action):** in the **agentify-dom** tab, pick any action read from the page HTML, see the JSON Schema agentify-dom generates, and run it with valid arguments or with ones that trip its schema, version or total guard.
-- **[3-Origin Suite proof](#3-origin-ecosystem-suite):** a screenshot of the hosted suite with all three origins verified and their wire traces open.
+- **Stricter [attestations](#publisher-attestations):** one that covers no files, skips the manifest or network file, or names no origin is never **Attested**.
+- **One change at a time:** two calls made together run an irreversible action once, both in agentify-dom and in the Trusted Peers Ledger.
+- **Plain labels:** snapshot counts say **Bridge declared**. Only a live probe or the 3-Origin Suite says a bridge answered.
+- **From v1.8:** [Run Generated Action](#run-generated-action) and the [3-Origin Suite proof](#3-origin-ecosystem-suite).
 - **From v1.7:** the [Live Wire Trace](#live-wire-trace), **Verify 3-Origin Suite** (`?suite=3origin`) with **Export Suite Audit (.md)**, **Export Audit (.md / .json)** on the passport card, and rebuilds that keep Fieldcraft Optical's attestation byte for byte.
 - **From v1.6 and v1.5:** hosted `partner-config.js` parity, the Trust Audit export, [Compare Live Peers](#compare-two-live-peers), the [3-call bridge benchmark](#bridge-latency-benchmark) and [Download .zip](#playground-templates).
 
@@ -36,16 +38,18 @@ each step. It steps aside while two peers are compared.
 
 ## Ecosystem strip and live audit
 
-Above the directory list, a strip shows how many listed sites are CORS-reachable,
-peer-callable, blocked or invalid. Its **Verify 3-Origin Suite** button runs the
-[suite](#3-origin-ecosystem-suite). Under it, **Most-declared actions** ranks the six action
+Above the directory list, a strip shows how many listed sites are CORS-reachable, declare
+a bridge, or are blocked or invalid. These are snapshot facts: **Bridge declared** means
+the manifest declares an action bridge and the bridge's manifest names an actions module,
+not that anyone called it. The strip's primary button, **Verify 3-Origin Suite**, runs the
+[suite](#3-origin-ecosystem-suite), which does call bridges live. Under it, **Most-declared actions** ranks the six action
 names that the most listed sites declare in their manifests (a site counts once per name).
 Each is a filter: click `get_desk_state` to list every site that declares exactly that
 action, and click it again to clear.
 
-**Audit Random Live Peer** picks one of the CORS-reachable sites in the snapshot at random,
-never the one already selected, and runs the live 11-check probe on it from the visitor's
-browser.
+**Audit Random Live Peer** picks one of the CORS-reachable sites that declare a bridge at
+random, never the one already selected, and runs the live 11-check probe on it from the
+visitor's browser.
 
 ## Live Wire Trace
 
@@ -86,7 +90,9 @@ trace for each site.
 
 ![The hosted 3-Origin Suite: BeaconGrid, Fieldcraft Optical and HarborQuote each 100/100 Attested and Verified, their ECDSA P-256 attestations and shared reads, Export Suite Audit, and a live wire trace per origin](docs_dev/screenshot-suite.png)
 
-Captured on `keyrook-labs.github.io/beacongrid/?suite=3origin`.
+Captured before deployment: a headless browser served this build's `docs/` at
+`keyrook-labs.github.io/beacongrid/?suite=3origin`, against the live Fieldcraft Optical and
+HarborQuote.
 
 **Export Suite Audit (.md)** saves `beacongrid-suite-audit-3origin.md`: the verdict,
 scorecard, live calls, digests, key fingerprints and any check below full marks, redacted
@@ -254,7 +260,7 @@ Node 22 or newer. From this folder:
 npm install            # esbuild only, to minify agentify-dom (dev dependency)
 npm run build:networks # build agentify-dom, run the official builder on both sites, sign both
 npm run serve          # BeaconGrid http://127.0.0.1:8082 · Fieldcraft http://localhost:8083
-npm test               # 180 node:test tests
+npm test               # 193 node:test tests
 npm run verify         # library check + builder --check on both sites + tests
 ```
 
@@ -288,7 +294,7 @@ the tab when done.
 
 ```text
 packages/agentify-dom/
-  agentify-dom.js          minified ES module that sites copy (14,996 B, 0 deps)
+  agentify-dom.js          minified ES module that sites copy (14,914 B, 0 deps)
   src/agentify-dom.js      readable source
 site/                      BeaconGrid (network: beacongrid)
   index.html, styles.css   the page
@@ -365,9 +371,10 @@ earns 0; nothing is ever shown green without evidence.
 | No `write`/`irreversible` action shared with an unrelated origin | 10 |
 | Discovery files (`agent-mcp.json`, `.well-known/nsdeploy.json`) | 5 |
 | `links.json` | 5 |
-| Publisher attestation: signature, key fingerprint, SHA-256 of every signed file | 10 |
+| Publisher attestation: signature, key fingerprint, SHA-256 of every signed file (5 of 10 if it verifies but skips a core file or this origin) | 10 |
 
-Tiers: **Attested** (≥80 with a valid attestation bound to the probed origin),
+Tiers: **Attested** (≥80 with a valid attestation that covers `agent-manifest.json` and the
+network file and names the probed origin),
 **Conformant** (≥60), **Partial**, **Tampered** (attestation fails; score capped at 20),
 **CORS-blocked** and **Unreachable** (score 0). A failed read is diagnosed exactly: an
 opaque `no-cors` request separates "the server answered without CORS" from "could not
@@ -381,10 +388,26 @@ A pin is a receipt `{base, origin, network, manifestSha256, networkSha256,
 publisherKeyFingerprint, trustScore, tier, at, seq, prevReceiptSha256}` signed with an
 ECDSA P-256 key generated in the browser, kept non-extractable in IndexedDB. Receipts
 chain by digest; **Verify chain** checks every signature, digest and link; a revocation
-is a new receipt. This is trust on first use, the SSH `known_hosts` model: a later probe
-that finds a different manifest digest shows as a rotation in the preview.
+is a new receipt. Writes take turns, so two pins made together get their own `seq` and
+chain link, and a second commit with the same `expectedVersion` is refused.
+
+This is trust on first use, the SSH `known_hosts` model. The receipt records the manifest
+digest and, when the attestation passes, the publisher key fingerprint seen at pin time. A
+later preview shows a different manifest digest as a rotation. BeaconGrid does not yet
+compare key fingerprints from one pin to the next.
 
 ### Publisher attestations
+
+An attestation here is **origin-bound publisher self-attestation**, not a certificate. The
+publisher signs with its own key and names the origins it serves from. No certificate
+authority vouches for the key. A pass means the signed files are unchanged since that key
+signed them, for that origin. It does not say who holds the key, and whoever controls a
+site's host can re-sign it with a new one. The only anchor is trust on first use: the
+[Trusted Peers Ledger](#pins-and-the-ledger) records the key fingerprint with each pin.
+
+BeaconGrid calls a site **Attested** only when `origins` is a non-empty list that names the
+probed origin, and the signed files include `agent-manifest.json` and the network file it
+declares. An empty file list or a repeated path does not verify.
 
 `npm run build:networks` signs each site's `agent-manifest.json`, network file,
 `links.json`, `agent-mcp.json`, `bridge/agent-manifest.json`, `bridge/bridge-actions.js`

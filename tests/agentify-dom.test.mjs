@@ -11,7 +11,7 @@ import { ActionRegistry } from "../site/runtime/actions.js";
 import {
   buildInputSchema, canonicalJson, createDomAgent, generateAgenticScaffold, generateSigningKeys,
   keyFingerprint, publicJwk, readPageFacts, scanDeclarativeActions, sha256Hex,
-  signManifestAttestation, validateArgs, verifyManifestAttestation,
+  signManifestAttestation, signPayload, validateArgs, verifyManifestAttestation,
 } from "../packages/agentify-dom/agentify-dom.js";
 import { BUILDER, HAS_REF } from "../scripts/paths.mjs";
 import { ROOT } from "./helpers.mjs";
@@ -297,4 +297,67 @@ test("the shipped library is a zero-dependency ES module under 15 KB, built from
   const run = spawnSync(process.execPath, [path.join(ROOT, "scripts/build-lib.mjs"), "--check"], { encoding: "utf8" });
   assert.equal(run.status, 0, `dist or a vendored copy is stale: ${run.stderr}`);
   for (const copy of ["site/lib/agentify-dom.js", "demo-shop/lib/agentify-dom.js"]) assert.equal(await readFile(path.join(ROOT, copy), "utf8"), dist, copy);
+});
+
+test("an attestation that covers no files, or has an empty or repeated path, does not verify", async () => {
+  const keys = await generateSigningKeys();
+  const files = { "agent-manifest.json": "{}" };
+  const empty = await verifyManifestAttestation(await signManifestAttestation({ files: {}, ...keys }), files);
+  assert.deepEqual([empty.ok, empty.signatureValid, empty.reason], [false, true, "Attestation covers no files."]);
+  // Each list is signed properly, so only the list itself is wrong.
+  const { signature, ...payload } = await signManifestAttestation({ files, ...keys });
+  const [good] = payload.subjects;
+  for (const subjects of [[good, good], [{ ...good, path: "" }], [{ ...good, path: 7 }], [{ sha256: good.sha256 }], [null]]) {
+    const signed = { ...payload, subjects };
+    const verdict = await verifyManifestAttestation({ ...signed, signature: await signPayload(signed, keys.privateKey) }, files);
+    assert.deepEqual([verdict.ok, verdict.signatureValid, verdict.reason], [false, true, "Attestation has an empty or repeated file path."], JSON.stringify(subjects));
+  }
+});
+
+const IN_PROGRESS = { ok: false, field: "expectedVersion", reason: "Another action is already in progress. Read the state again." };
+
+test("two calls made together run an irreversible action once, and the second is refused", async () => {
+  let runs = 0;
+  const later = () => new Promise((resolve) => setImmediate(resolve));
+  const agent = createDomAgent({ actions: {
+    place_order: { effect: "irreversible", params: {}, run: async () => { await later(); return { order: ++runs }; } },
+    add_item: { effect: "write", params: {}, run: () => ({ added: ++runs }) },
+    read_cart: { effect: "read", params: {}, run: () => ({ runs }) },
+  } });
+  const [first, second] = await Promise.all([agent.page.place_order({ expectedVersion: 0 }), agent.page.place_order({ expectedVersion: 0 })]);
+  assert.deepEqual([first.ok, first.order, first.version, runs], [true, 1, 1, 1]);
+  assert.deepEqual(second, IN_PROGRESS);
+  // While a change is in flight, a read still answers and no other change starts, from the page or the runtime.
+  const pending = agent.page.place_order({ expectedVersion: 1 });
+  const runtime = agent.definitions().find((d) => d.name === "place_order");
+  assert.deepEqual(await agent.page.add_item({}), IN_PROGRESS);
+  assert.deepEqual(await runtime.execute({ expectedVersion: 1 }), IN_PROGRESS);
+  assert.equal((await agent.page.read_cart({})).ok, true);
+  assert.deepEqual([(await pending).ok, runs], [true, 2]);
+  assert.equal((await agent.page.place_order({ expectedVersion: 0 })).reason, "Stale version: the page is at version 2. Read it again.");
+});
+
+test("the in-flight lock is released after a refusal, a check that throws and a handler that throws", async () => {
+  let priceDown = true;
+  const agent = createDomAgent({ actions: {
+    buy: { effect: "irreversible", params: {}, total: () => { if (priceDown) throw new Error("no price"); return 100; }, run: () => { throw new Error("dropped"); } },
+    add: { effect: "write", params: {}, run: () => ({ ok: false, reason: "full" }) },
+  } });
+  const buy = (expectedTotalCents) => ({ expectedVersion: 0, expectedTotalCents });
+  await assert.rejects(agent.page.buy(buy(100)), /no price/, "a check that throws is not an unknown outcome: nothing ran");
+  priceDown = false;
+  assert.equal((await agent.page.buy(buy(1))).field, "expectedTotalCents");
+  assert.equal((await agent.page.buy(buy(100))).outcome, "unknown");
+  await assert.rejects(agent.definitions().find((d) => d.name === "buy").execute(buy(100)), /dropped/);
+  assert.equal((await agent.page.add({})).reason, "full");
+  assert.equal((await agent.page.add({})).reason, "full");
+});
+
+test("an impossible date such as month 13 is refused in plain words, not thrown", async () => {
+  let runs = 0;
+  const agent = createDomAgent({ actions: { book: { effect: "irreversible", params: { day: { type: "string", format: "date", required: true } }, run: () => ({ booking: ++runs }) } } });
+  for (const day of ["2026-13-01", "2026-00-10", "2026-01-32", "9999-99-99"]) {
+    assert.deepEqual(await agent.page.book({ day, expectedVersion: 0 }), { ok: false, field: "day", reason: "day must be a date (YYYY-MM-DD)." }, day);
+  }
+  assert.equal(runs, 0);
 });

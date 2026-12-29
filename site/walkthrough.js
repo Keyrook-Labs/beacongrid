@@ -10,7 +10,7 @@ export class Walkthrough {
     const state = {};
     const steps = [
       {
-        title: "Find peers whose actions other sites can call",
+        title: "Find peers that declare an action bridge",
         call: () => ["website_search_agent_directory", { callableByPeers: true, category: "Trust & Safety", limit: 5 }],
         run: (args) => App.page.search_agent_directory(args),
       },

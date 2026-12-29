@@ -47,15 +47,6 @@ export function liveAgent(actions, { priced = new Set(), onRun = () => {} } = {}
   return { agent, entries: specs.map(({ name, effect, params, element, price }) => ({ name, effect, params, element, price, schema: schemas.get(name) })) };
 }
 
-/** validateArgs' refusal, or null. It throws on an impossible date such as month 13. */
-function refusalOf(schema, value, name) {
-  try {
-    return validateArgs(schema, value, name);
-  } catch (error) {
-    return { field: name, reason: error.message };
-  }
-}
-
 /** The markup's own default: value="...", a selected option or a ticked box. */
 function markupValue(element, name, schema) {
   const fields = element?.matches?.("input,select,textarea") ? [element] : [...(element?.querySelectorAll?.("[data-oaw-param]") || [])];
@@ -80,7 +71,7 @@ function exampleValue(name, schema, element, now) {
     ...(schema.type === "boolean" ? [false] : []),
     ...(schema.type === "string" ? [text.padEnd(schema.minLength || 0, "x").slice(0, Number.isFinite(schema.maxLength) ? schema.maxLength : undefined)] : []),
   ].filter((value) => value !== undefined);
-  return candidates.find((value) => !refusalOf(schema, value, name)) ?? candidates[0] ?? "";
+  return candidates.find((value) => !validateArgs(schema, value, name)) ?? candidates[0] ?? "";
 }
 
 /** The action's parameters, plus the version (and total) that agentify-dom requires now. */
@@ -110,7 +101,7 @@ function schemaRefusal(entry, args) {
     ...own.filter(([, s]) => s.format).map(([n, s]) => set(n, s.format === "date" ? "2026-02-30" : "visitor.example.org", `${n} is not a real ${s.format}`)),
     ...own.map(([n, s]) => set(n, s.type === "string" ? 42 : "many", `${n} has the wrong type`)),
   ];
-  return tries.find((t) => refusalOf(entry.schema, t.args, "")) || extra;
+  return tries.find((t) => validateArgs(entry.schema, t.args)) || extra;
 }
 
 /** The guards a refusal preset can trip, in the order agentify-dom checks them. */

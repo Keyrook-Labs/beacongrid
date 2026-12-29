@@ -1,8 +1,8 @@
-# BeaconGrid demo script (v1.8, 2:00)
+# BeaconGrid demo script (v1.9, 2:00)
 
 Record at 1280×800 in a fresh browser profile, with downloads allowed.
 
-- **Hosted, once v1.8 is published:** `https://keyrook-labs.github.io/beacongrid/`.
+- **Hosted, once v1.9 is published:** `https://keyrook-labs.github.io/beacongrid/`.
   Three public HTTPS origins; the suite scores 100/100 on each.
 - **Local:** `npm run serve`, then `http://127.0.0.1:8082/`. Fieldcraft Optical is then
   `localhost:8083`. HarborQuote is always hosted, so the suite needs an internet connection.
@@ -10,7 +10,7 @@ Record at 1280×800 in a fresh browser profile, with downloads allowed.
 | Time | Screen | Say |
 | --- | --- | --- |
 | 0:00–0:14 | **Directory** tab | "Agentic websites can call each other. How does an agent find a peer, and know who it is talking to? BeaconGrid indexes all 358 listed sites, and is callable itself." |
-| 0:14–0:23 | Ecosystem strip: under **Most-declared actions**, click `get_desk_state`, then click it again | "The strip shows how many sites a peer can call, and what they declare. One click lists every site with that action." |
+| 0:14–0:23 | Ecosystem strip: under **Most-declared actions**, click `get_desk_state`, then click it again | "The strip shows how many sites declare a bridge, and which actions they declare. One click lists every site with that action." |
 | 0:23–0:40 | **Verify 3-Origin Suite** | "One click probes three sites on three origins and calls a read on each. Three of three verified: Trust Score, ECDSA P-256 publisher attestation, shared actions, no shared writes." |
 | 0:40–0:52 | Open **Fieldcraft Optical**'s wire trace under the table | "This is the Live Wire Trace: the postMessage frames themselves. Caller origin, target origin as the browser reports it, action, params and round trip, with secrets redacted." |
 | 0:52–0:56 | **Export Suite Audit (.md)** | "The whole suite exports as one Markdown audit." |

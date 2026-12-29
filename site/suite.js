@@ -15,7 +15,7 @@ export const SUITE_FILENAME = "beacongrid-suite-audit-3origin.md";
 export const SUITE_STATUS = Object.freeze({ verified: "Verified", review: "Review", failed: "Failed" });
 /** The passport tiers the scorecard names. The single-site audit's "Verified" tier is not used here. */
 const TIER_KEY = {
-  Attested: "80 points or more, with a valid ECDSA P-256 publisher attestation bound to the probed origin.",
+  Attested: "80 points or more, with a valid ECDSA P-256 publisher self-attestation that covers the manifest and network file and names the probed origin.",
   Conformant: "60 points or more, without an attestation that qualifies as Attested.",
   Partial: "Under 60 points.",
   Tampered: "The publisher attestation fails: a signed file changed or the signature is invalid. 20 points at most.",
@@ -69,7 +69,8 @@ export function suiteRow(target, passport, trace = null, error = null) {
       const why = error || call?.error || trace?.error;
       failures.push(`The live read ${call?.action || reads[0]} got ${call?.status === "refused" ? "a refusal" : "no answer"}${why ? `: ${why}` : "."}`);
     }
-    if (attested === "origin-mismatch") shortfalls.push(`The attestation names ${attestation.origins.join(", ")}, not ${passport.origin}.`);
+    if (attested === "origin-mismatch") shortfalls.push(`The attestation names ${attestation.origins.join(", ") || "no origin"}, not ${passport.origin}.`);
+    else if (attestation.omitted?.length) shortfalls.push(`The attestation does not cover ${attestation.omitted.join(" or ")}.`);
     else if (attested !== "verified" && passport.tier !== "tampered") shortfalls.push(`Publisher attestation: ${attested}.`);
     if (changes.length && passport.origin !== passport.callerOrigin) shortfalls.push(`Shares ${changes.map((c) => c.name).join(", ")} with this origin.`);
     if (!reads.length && bridge?.status !== "unavailable") shortfalls.push(bridge?.status === "connected" ? "Its bridge shares no read with this origin." : "No action bridge answered a read.");

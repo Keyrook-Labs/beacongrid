@@ -421,7 +421,7 @@ legend .muted { font-weight: 400; }
 /* 3-Origin Ecosystem Suite */
 .suite-chip { display: inline-flex; align-items: center; gap: 7px; }
 .origin-marks { display: inline-flex; gap: 2px; }
-.origin-marks i { width: 6px; height: 6px; border: 1.5px solid var(--emerald); border-radius: 1.5px; }
+.origin-marks i { width: 6px; height: 6px; border: 1.5px solid var(--emerald-soft); border-radius: 1.5px; }
 .verifier.suite-view #probe-url, .verifier.suite-view #probe-button, .verifier.suite-view #probe-quick { display: none; }
 .verifier.suite-view .compare-quick { padding-top: 0; border-top: 0; }
 body[data-tab="verifier"]:has(.verifier.suite-view) { --ribbon: 0px; }

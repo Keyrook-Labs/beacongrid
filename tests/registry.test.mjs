@@ -12,9 +12,9 @@ import { TraceBus } from "../site/runtime/trace.js";
 import { LedgerKey, ReceiptStore, TrustLedger, TrustRegistry, localPeerBase } from "../site/registry-core.js";
 import { DIRECTORY, DIRECTORY_META, FEATURED, FEATURED_META } from "../site/directory-data.js";
 import { SPECS } from "../site/action-specs.js";
-import { canonicalJson, verifyPayload } from "../site/lib/agentify-dom.js";
+import { canonicalJson, generateSigningKeys, signManifestAttestation, verifyPayload } from "../site/lib/agentify-dom.js";
 import { FIELDCRAFT, ROOT, fakeFetch, fieldcraftBridge, readJson } from "./helpers.mjs";
-import { REF } from "../scripts/paths.mjs";
+import { ATTESTED, REF, SITES } from "../scripts/paths.mjs";
 
 const registry = (fetch = fakeFetch()) => new TrustRegistry({ fetch, bridgeProbe: fieldcraftBridge, callerOrigin: "http://127.0.0.1:8082", href: "http://127.0.0.1:8082/", ledger: new TrustLedger({ store: new ReceiptStore("t", null), key: new LedgerKey(null) }) });
 
@@ -247,4 +247,43 @@ test("receipts are canonical JSON, so a reordered copy has the same digest", asy
   assert.equal(canonicalJson(reordered), canonicalJson(payload));
 });
 
+test("appends made together take turns: one seq each, every receipt chained to the one before", async () => {
+  const { ledger } = registry();
+  const bases = ["https://a.example/", "https://b.example/", "https://c.example/", "https://d.example/"];
+  const receipts = await Promise.all(bases.map((base) => ledger.append({ kind: "pin", base, manifestSha256: "0".repeat(64) })));
+  assert.deepEqual(receipts.map((r) => [r.payload.seq, r.payload.base]), bases.map((base, i) => [i + 1, base]));
+  assert.deepEqual(receipts.map((r) => r.payload.prevReceiptSha256), [null, ...receipts.slice(0, -1).map((r) => r.receiptSha256)]);
+  assert.equal((await ledger.verify()).ok, true);
+});
 
+test("a failed write reaches its caller and does not wedge the ledger's queue", async () => {
+  const real = new LedgerKey(null);
+  let failures = 1;
+  const ledger = new TrustLedger({ store: new ReceiptStore("t", null), key: { pair: () => (failures-- > 0 ? Promise.reject(new Error("no key")) : real.pair()) } });
+  const [first, second] = await Promise.allSettled(["https://a.example/", "https://b.example/"].map((base) => ledger.append({ kind: "pin", base })));
+  assert.match(first.reason.message, /no key/);
+  assert.deepEqual([second.value.payload.seq, second.value.payload.base, ledger.version], [1, "https://b.example/", 1]);
+  assert.equal((await ledger.verify()).ok, true);
+});
+
+test("two commits made together with one expectedVersion sign one receipt", async () => {
+  const r = registry();
+  const preview = await r.preview({ url: FIELDCRAFT });
+  const args = { url: FIELDCRAFT, expectedVersion: preview.version, expectedManifestSha256: preview.manifestSha256 };
+  // Each call probes the site again, so either one can reach the ledger first.
+  const results = await Promise.all([r.commit(args), r.commit(args)]);
+  const [signed, refused] = results[0].ok ? results : [...results].reverse();
+  assert.deepEqual([signed.ok, signed.seq, refused.ok, refused.field], [true, 1, false, "expectedVersion"]);
+  assert.match(refused.reason, /version 1, not 0/);
+  assert.equal(r.ledger.receipts.length, 1);
+  assert.equal((await r.ledger.verify()).ok, true);
+});
+
+test("a pin records no publisher key when the attestation does not name the site's origin", async () => {
+  const files = {};
+  for (const rel of ATTESTED(SITES[1])) files[rel] = await readFile(path.join(ROOT, "demo-shop", rel));
+  const unbound = await signManifestAttestation({ files, ...(await generateSigningKeys()), origins: [] });
+  const r = registry(fakeFetch(undefined, { override: { "http://localhost:8083/attestation.json": JSON.stringify(unbound) } }));
+  const preview = await r.preview({ url: FIELDCRAFT });
+  assert.deepEqual([preview.ok, preview.tier, preview.publisherKeyFingerprint], [true, "conformant", null]);
+});

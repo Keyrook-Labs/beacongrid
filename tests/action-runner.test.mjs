@@ -210,10 +210,10 @@ test("text that is not a JSON object never reaches a handler", async () => {
   assert.equal(page.runs.length, 1);
 });
 
-test("a date with month 13 does not run, and the runner says what came back", async () => {
+test("a date with month 13 is refused by the schema guard and does not run", async () => {
   const page = open(BAKERY.html);
   const outcome = await page.run("preorder_cake", { ...page.valid("preorder_cake"), pickupDate: "2026-13-01" });
-  assert.ok(["refused", "threw"].includes(outcome.status), outcome.status);
+  assert.deepEqual([outcome.status, outcome.guard, outcome.result?.reason], ["refused", "schema", "pickupDate must be a date (YYYY-MM-DD)."]);
   assert.deepEqual([page.runs.length, page.agent.version], [0, 0]);
 });
 

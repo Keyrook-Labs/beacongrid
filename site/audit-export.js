@@ -15,7 +15,7 @@ export const AUDIT_TYPE = "beacongrid/trust-audit/v1";
 
 /** The report's four tiers. */
 export const AUDIT_TIERS = Object.freeze({
-  Attested: "80 points or more, with a valid ECDSA P-256 publisher attestation bound to the probed origin.",
+  Attested: "80 points or more, with a valid ECDSA P-256 publisher self-attestation that covers the manifest and network file and names the probed origin.",
   Verified: "60 points or more from the public files, without an attestation that qualifies as Attested.",
   Unverified: "Under 60 points, or the manifest could not be read (CORS-blocked or unreachable).",
   Tampered: "The publisher attestation fails: a signed file changed or the signature is invalid. 20 points at most.",

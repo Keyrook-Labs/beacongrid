@@ -31,15 +31,15 @@ test("a capability chip matches the exact action name only", () => {
   assert.equal(declaresAction({}, "get_desk_state"), false);
 });
 
-test("the random audit picks among CORS-reachable sites and skips the excluded one", () => {
-  const pool = ENTRIES.filter((e) => snapshotTier(e) === "reachable");
-  assert.ok(pool.length > 300);
+test("the random audit picks among CORS-reachable sites that declare a bridge and skips the excluded one", () => {
+  const pool = ENTRIES.filter((e) => snapshotTier(e) === "reachable" && e.snapshot.bridgeShares);
+  assert.ok(pool.length > 250);
   assert.equal(pickReachablePeer(ENTRIES, { random: () => 0 }), pool[0]);
   assert.equal(pickReachablePeer(ENTRIES, { random: () => 0.999999 }), pool.at(-1));
   assert.equal(pickReachablePeer(ENTRIES, { exclude: pool[0].id, random: () => 0 }), pool[1]);
   for (let i = 0; i < 500; i++) {
     const peer = pickReachablePeer(ENTRIES, { exclude: pool[0].id });
-    assert.equal(snapshotTier(peer), "reachable");
+    assert.deepEqual([snapshotTier(peer), peer.snapshot.bridgeShares], ["reachable", true]);
     assert.ok(!peer.local && peer.id !== pool[0].id);
   }
 });
@@ -48,4 +48,12 @@ test("the random audit returns null when no reachable site is left", () => {
   const [only] = ENTRIES.filter((e) => snapshotTier(e) === "reachable");
   assert.equal(pickReachablePeer([only], { exclude: only.id }), null);
   assert.equal(pickReachablePeer(ENTRIES.filter((e) => snapshotTier(e) !== "reachable")), null);
+});
+
+test("the random audit falls back to any reachable site only when none declares a bridge", () => {
+  const site = (id, bridgeShares) => ({ id, snapshot: { status: "reachable", bridgeShares } });
+  const entries = [site("plain", null), site("bridged", true), site("also-plain", false)];
+  for (const random of [() => 0, () => 0.999999]) assert.equal(pickReachablePeer(entries, { random }).id, "bridged");
+  assert.equal(pickReachablePeer(entries, { exclude: "bridged", random: () => 0 }).id, "plain");
+  assert.equal(pickReachablePeer(entries, { exclude: "bridged", random: () => 0.999999 }).id, "also-plain");
 });

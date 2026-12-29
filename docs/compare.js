@@ -162,8 +162,8 @@ function attestation(p) {
   const check = p.checks.find((c) => c.id === "attestation");
   if (check?.status === "pass") return fact("Verified", `Key ${String(a.keyFingerprint).slice(0, 19)}… · ${a.subjects.length} files match`, "good", `ECDSA P-256 by ${a.publisher?.name || "the publisher"} · ${a.keyFingerprint}`);
   if (check?.status === "partial") return fact("Partly verified", check.detail, "neutral");
-  if (check?.status === "fail") return a.present ? fact("Tampered", check.detail, "bad") : fact("Invalid file", check.detail, "bad");
-  return fact("None published", "No attestation.json: nothing proves who published these files.", "bad");
+  if (check?.status === "fail") return fact(p.tampered ? "Tampered" : a.present ? "Invalid" : "Invalid file", check.detail, "bad");
+  return fact("None published", "No attestation.json: these files are not signed.", "bad");
 }
 
 const POSTURE = [

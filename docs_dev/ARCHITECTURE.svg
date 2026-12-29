@@ -126,7 +126,7 @@
 
   <!-- Library -->
   <rect x="790" y="606" width="370" height="74" fill="#111827"/>
-  <text x="806" y="632" font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="13" fill="#ffffff">packages/agentify-dom · 14,996 B · 0 deps</text>
+  <text x="806" y="632" font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="13" fill="#ffffff">packages/agentify-dom · 14,914 B · 0 deps</text>
   <text x="806" y="654" font-size="11.5" fill="#d5dbe3">createDomAgent · data-oaw-* · attestations · scaffold</text>
   <text x="806" y="670" font-size="11.5" fill="#d5dbe3">→ build_network.mjs: 0 errors, 0 warnings</text>
 </svg>

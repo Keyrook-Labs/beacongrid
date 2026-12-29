@@ -25,7 +25,7 @@ export const SHARED_SPECS = {
         capability: { type: "string", maxLength: 60, description: "Part of a declared action name, such as \"estimate\" or \"search\". Optional." },
         category: { type: "string", enum: CATEGORIES, description: "Only this category. Optional." },
         tier: { type: "string", enum: SNAPSHOT_TIERS, description: "Only this snapshot status: reachable (manifest read with CORS), cors-missing, unreachable, invalid, or local-peer. Optional." },
-        callableByPeers: { type: "boolean", description: "True for sites whose action bridge shares actions with other sites. Optional." },
+        callableByPeers: { type: "boolean", description: "True for sites whose snapshot declares an action bridge. No bridge was called for the snapshot. Optional." },
         limit: { type: "integer", minimum: 1, maximum: 25, description: "How many results to return, 1 to 25. Default 10." },
       },
     },

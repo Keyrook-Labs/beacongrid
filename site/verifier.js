@@ -5,6 +5,12 @@
 //
 // Nothing here fakes a pass: a check that could not run is "unchecked" and earns no points.
 // fetch and the bridge probe are injectable, so the Node tests run the same code.
+//
+// The attestation is origin-bound publisher self-attestation: a site signs its own files with
+// its own key and names the origins it serves them from. No certificate authority vouches for
+// the key, so a pass means "unchanged since this key signed them, for this origin". It does
+// not say who holds the key. Trust on first use: a pin records the key's fingerprint in the
+// visitor's Trusted Peers Ledger. Later probes do not yet compare it.
 import { sha256Hex, verifyManifestAttestation } from "./lib/agentify-dom.js";
 
 /** The Trust Passport checks. Weights add up to 100. */
@@ -308,7 +314,8 @@ export async function probeSite(input, { fetch: fetchImpl = globalThis.fetch, br
   // 5. Publisher attestation.
   const attestation = parseJson(attestationFile);
   if (attestation) {
-    const cache = { "agent-manifest.json": manifestFile, [net?.hocon?.replace(/^\.\//, "")]: networkFile, "links.json": linksFile, "agent-mcp.json": mcpFile };
+    const networkPath = core ? net.hocon.replace(/^\.\//, "") : null;
+    const cache = { "agent-manifest.json": manifestFile, [networkPath]: networkFile, "links.json": linksFile, "agent-mcp.json": mcpFile };
     const read = async (path) => {
       if (typeof path !== "string" || path.includes("..") || /^[a-z]+:/i.test(path)) return null;
       const file = cache[path] || (await fetchFile(rel(path)));
@@ -316,16 +323,21 @@ export async function probeSite(input, { fetch: fetchImpl = globalThis.fetch, br
     };
     const verdict = await verifyManifestAttestation(attestation, read);
     const origins = Array.isArray(attestation.origins) ? attestation.origins : [];
-    const originBound = !origins.length || origins.includes(origin);
-    passport.attestation = { present: true, ok: verdict.ok, signatureValid: verdict.signatureValid, fingerprintValid: verdict.fingerprintValid, keyFingerprint: verdict.keyFingerprint, publisher: attestation.publisher || null, issuedAt: attestation.issuedAt || null, origins, originBound, reason: verdict.reason, subjects: verdict.subjects };
+    const originBound = origins.includes(origin);
+    // A signature that skips the manifest or the network file leaves what an agent loads unsigned.
+    const listed = new Set(verdict.subjects.map((s) => s.path));
+    const omitted = listed.size ? ["agent-manifest.json", networkPath].filter((path) => path && !listed.has(path)) : [];
+    passport.attestation = { present: true, ok: verdict.ok, signatureValid: verdict.signatureValid, fingerprintValid: verdict.fingerprintValid, keyFingerprint: verdict.keyFingerprint, publisher: attestation.publisher || null, issuedAt: attestation.issuedAt || null, origins, originBound, omitted, reason: verdict.reason, subjects: verdict.subjects };
     const mismatched = verdict.subjects.filter((s) => s.status === "mismatch");
+    const gaps = [omitted.length && `does not cover ${omitted.join(" or ")}`, !originBound && `names ${origins.join(", ") || "no origin"}, not ${origin}`].filter(Boolean);
     if (!verdict.signatureValid || !verdict.fingerprintValid || mismatched.length) {
       put("attestation", "fail", `Tampered or mis-signed: ${verdict.reason}`);
       passport.blockers.push(`Publisher attestation fails: ${verdict.reason}`);
       passport.tampered = true;
-    } else if (!verdict.ok) put("attestation", "partial", `Signature verifies, but some files could not be read to compare: ${verdict.reason}`);
-    else if (!originBound) put("attestation", "partial", `Signature and digests verify, but the attestation names ${origins.join(", ")}, not ${origin}.`);
-    else put("attestation", "pass", `Signed by ${attestation.publisher?.name || "the publisher"} with key ${verdict.keyFingerprint.slice(0, 23)}…; ${verdict.subjects.length} files match.`);
+    } else if (!listed.size) put("attestation", "fail", verdict.reason); // no files, or a bad list of them
+    else if (!verdict.ok) put("attestation", "partial", `Signature verifies, but some files could not be read to compare: ${verdict.reason}`);
+    else if (gaps.length) put("attestation", "partial", `Signature and digests verify, but the attestation ${gaps.join(" and ")}.`);
+    else put("attestation", "pass", `Self-attested by ${attestation.publisher?.name || "the publisher"} for this origin with key ${verdict.keyFingerprint.slice(0, 23)}…; ${verdict.subjects.length} files match. No certificate authority vouches for the key.`);
   } else {
     passport.attestation = { present: false, reason: attestationFile.ok ? "attestation.json is not JSON." : "No attestation.json next to the manifest." };
     put("attestation", attestationFile.ok ? "fail" : "warn", attestationFile.ok ? "attestation.json is not valid JSON." : "No publisher attestation. Optional: agentify-dom's signManifestAttestation() adds one.");
@@ -336,7 +348,7 @@ export async function probeSite(input, { fetch: fetchImpl = globalThis.fetch, br
   if (passport.tampered) {
     passport.score = Math.min(passport.score, 20);
     passport.tier = "tampered";
-  } else if (passport.attestation.ok && passport.attestation.originBound && passport.score >= 80) passport.tier = "attested";
+  } else if (checks.get("attestation").status === "pass" && passport.score >= 80) passport.tier = "attested";
   else if (passport.score >= 60) passport.tier = "conformant";
   else passport.tier = "partial";
   passport.tierLabel = TIERS[passport.tier];
@@ -348,6 +360,7 @@ export async function probeSite(input, { fetch: fetchImpl = globalThis.fetch, br
  * The parts of a passport the model needs, small enough for a tool result.
  */
 export function compactPassport(p) {
+  const signed = p.checks.find((c) => c.id === "attestation");
   return {
     ok: p.ok,
     base: p.base || null,
@@ -363,7 +376,7 @@ export function compactPassport(p) {
     checks: p.checks.map((c) => ({ id: c.id, status: c.status, points: c.points, of: c.weight, detail: c.detail })),
     sharedActions: p.bridge?.actions?.map((a) => ({ name: a.name, effect: a.effect })) || [],
     declaredActions: p.declaredActions || [],
-    attestation: p.attestation ? { present: p.attestation.present, ok: !!p.attestation.ok, keyFingerprint: p.attestation.keyFingerprint || null, publisher: p.attestation.publisher?.name || null, reason: p.attestation.reason } : null,
+    attestation: p.attestation ? { present: p.attestation.present, ok: signed?.status === "pass", keyFingerprint: p.attestation.keyFingerprint || null, publisher: p.attestation.publisher?.name || null, reason: signed?.detail || p.attestation.reason } : null,
     blockers: p.blockers,
     reason: p.reason,
   };

@@ -5,6 +5,11 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
+import { generateSigningKeys, signManifestAttestation } from "../packages/agentify-dom/agentify-dom.js";
+import { ATTESTED, SITES } from "../scripts/paths.mjs";
+import { postureOf } from "../site/compare.js";
+import { attestationStatus } from "../site/passport-share.js";
+import { suiteRow } from "../site/suite.js";
 import { CHECKS, compactPassport, normalizeTarget, probeSite } from "../site/verifier.js";
 import { FIELDCRAFT, ROOT, fakeFetch, fieldcraftBridge } from "./helpers.mjs";
 
@@ -141,4 +146,69 @@ test("compactPassport keeps the tool result small", async () => {
   const compact = compactPassport(await probe(FIELDCRAFT));
   assert.ok(JSON.stringify(compact).length < 8000);
   assert.deepEqual(compact.sharedActions.map((a) => a.name), ["list_calibration_services", "estimate_turnaround"]);
+});
+
+const PEER = "https://peer.example";
+const [MANIFEST, NETWORK] = ["agent-manifest.json", "fieldcraft.network.json"];
+
+/** Fieldcraft's files on an HTTPS origin, attested by a fresh key, leaving `drop` unsigned. */
+async function resigned({ drop = () => false, origins = [PEER] } = {}) {
+  const files = {};
+  for (const rel of ATTESTED(SITES[1])) if (!drop(rel)) files[rel] = await readFile(path.join(ROOT, "demo-shop", rel));
+  const attestation = await signManifestAttestation({ files, ...(await generateSigningKeys()), publisher: { name: "Peer" }, origins });
+  const fetch = fakeFetch({ [PEER]: path.join(ROOT, "demo-shop") }, { override: { [`${PEER}/attestation.json`]: JSON.stringify(attestation) } });
+  return probeSite(`${PEER}/`, { fetch, bridgeProbe: fieldcraftBridge, callerOrigin: CALLER });
+}
+
+/** The peer's 3-Origin Suite row, with a live read that answered. */
+const suiteRowOf = (p) => suiteRow({ id: "peer", name: "Peer", url: PEER }, p, { calls: [{ action: "list_calibration_services", params: {}, status: "ok", roundTripMs: 1 }] });
+
+/** The attestation check, after asserting that no surface calls the passport attested. */
+function notAttested(p) {
+  const check = p.checks.find((c) => c.id === "attestation");
+  assert.notEqual(p.tier, "attested");
+  assert.ok(p.score < 100, `${p.score}/100`);
+  assert.notEqual(check.status, "pass");
+  assert.notEqual(attestationStatus(p), "verified");
+  assert.equal(compactPassport(p).attestation.ok, false);
+  assert.equal(suiteRowOf(p).status, "review");
+  return check;
+}
+
+test("a complete attestation that names the probed origin scores 100/100 Attested", async () => {
+  const p = await resigned();
+  assert.deepEqual([p.score, p.tier, p.attestation.originBound, p.attestation.omitted], [100, "attested", true, []]);
+  assert.equal(compactPassport(p).attestation.ok, true);
+  assert.equal(suiteRowOf(p).status, "verified");
+});
+
+test("an attestation that covers no files is never Attested, and is not called tampered", async () => {
+  const p = await resigned({ drop: () => true });
+  const check = notAttested(p);
+  assert.deepEqual([p.score, p.tier, check.status, check.detail], [90, "conformant", "fail", "Attestation covers no files."]);
+  assert.deepEqual([p.tampered, attestationStatus(p), postureOf(p).attestation.summary], [undefined, "invalid", "Invalid"]);
+});
+
+test("an attestation that omits the manifest or the network file is never Attested", async () => {
+  for (const omitted of [[MANIFEST], [NETWORK], [MANIFEST, NETWORK]]) {
+    const p = await resigned({ drop: (rel) => omitted.includes(rel) });
+    const check = notAttested(p);
+    assert.deepEqual([p.score, p.tier, check.status, attestationStatus(p)], [95, "conformant", "partial", "incomplete"], omitted.join());
+    assert.deepEqual(p.attestation.omitted, omitted);
+    assert.equal(check.detail, `Signature and digests verify, but the attestation does not cover ${omitted.join(" or ")}.`);
+    assert.equal(suiteRowOf(p).reason, `The attestation does not cover ${omitted.join(" or ")}.`);
+  }
+  // Only those two are required: what an agent loads.
+  assert.equal((await resigned({ drop: (rel) => rel === "links.json" })).tier, "attested");
+});
+
+test("an empty origins list, or no list, binds no origin and is never Attested", async () => {
+  for (const origins of [[], PEER, ["https://other.example"]]) {
+    const p = await resigned({ origins });
+    const check = notAttested(p);
+    assert.deepEqual([p.attestation.originBound, p.score, attestationStatus(p)], [false, 95, "origin-mismatch"], JSON.stringify(origins));
+    const named = origins[0] === "https://other.example" ? origins[0] : "no origin";
+    assert.equal(check.detail, `Signature and digests verify, but the attestation names ${named}, not ${PEER}.`);
+    assert.equal(suiteRowOf(p).reason, `The attestation names ${named}, not ${PEER}.`);
+  }
 });
