@@ -194,6 +194,7 @@ export class BeaconUI {
     const probe = params.get("probe");
     const compare = params.get("compare");
     const suite = params.get("suite");
+    const drill = params.get("drill");
     const tab = params.get("tab") || (["directory", "verifier", "ledger", "playground", "agent"].includes(hash) ? hash : probe !== null || compare !== null || suite !== null ? "verifier" : "directory");
     BeaconUI.selectTab(tab, false);
     const select = params.get("select");
@@ -215,7 +216,7 @@ export class BeaconUI {
       $("#report").replaceChildren(h("p", { class: "diag" }, `Not probed: ${checked.reason}`));
       return;
     }
-    if (tab === "verifier") BeaconUI.runReport(checked.url);
+    if (tab === "verifier") BeaconUI.runReport(checked.url, { autoDrill: drill === "injection" });
     else BeaconUI.probeSelected(checked.url);
   }
 
@@ -843,12 +844,14 @@ export class BeaconUI {
       ["HarborQuote", "https://harborquote-peer.pages.dev/"],
       ["Agent Atlas", "https://agent-atlas-phi.vercel.app/"],
       ["NandaSeal", "https://cocvn157.github.io/nanda-seal/"],
+      ["Patok", "https://patok.faizzz.web.id/"],
+      ["Agent Customs", "https://montbaga.github.io/agent-customs/"],
       ["Challenge site", "https://worldwideagenticweb.org/wp-content/plugins/wwaw-agent-widget/assets/worldwide_agentic_web_widget/v1.0.9/worldwide_agentic_web_widget.network.json"],
     ];
     $("#probe-quick").replaceChildren(h("span", { class: "muted" }, "Try:"), ...picks.map(([label, url]) => h("button", { type: "button", class: "link", on: { click: () => { $("#probe-url").value = url; BeaconUI.runReport(url); } } }, label)));
   }
 
-  static async runReport(url) {
+  static async runReport(url, { autoDrill = false } = {}) {
     BeaconUI.closeCompare();
     BeaconUI.closeSuite();
     $("#probe-url").value = url;
@@ -864,7 +867,12 @@ export class BeaconUI {
       if (passport?.base) BeaconUI.focusPeer(passport.base);
       if (passport) BeaconUI.declaredScope(passport);
       report.replaceChildren(passport ? BeaconUI.fullReport(passport) : h("p", { class: "diag" }, compact.reason || "The probe failed."));
-      if (passport?.ok && !$("#panel-verifier").hidden) BeaconUI.syncPermalink(passport.base);
+      if (passport?.ok && !$("#panel-verifier").hidden && !autoDrill) BeaconUI.syncPermalink(passport.base);
+      if (autoDrill && passport?.ok) {
+        const drillBtn = report.querySelector('button[data-drill="injection"]');
+        const slot = report.querySelector(".tofu-slot");
+        if (drillBtn && slot) await BeaconUI.runInjection(drillBtn, slot, passport);
+      }
     } finally {
       button.disabled = false;
       button.textContent = "Probe live";

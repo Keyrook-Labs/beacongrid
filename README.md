@@ -1,6 +1,6 @@
 # BeaconGrid
 
-> **Built by [Keyrook Labs](https://github.com/Keyrook-Labs)** · **Live Two-Origin HTTPS Demo:** [BeaconGrid Directory (`github.io`)](https://keyrook-labs.github.io/beacongrid/) ↔ [Fieldcraft Optical Peer (`pages.dev`)](https://fieldcraft-optical.pages.dev/) · [`agentify-dom.js`](https://keyrook-labs.github.io/beacongrid/packages/agentify-dom/agentify-dom.js)
+> **Built by [Keyrook Labs](https://github.com/Keyrook-Labs)** · **Live Two-Origin HTTPS Demo:** [BeaconGrid Directory (`github.io`)](https://keyrook-labs.github.io/beacongrid/) ↔ [Fieldcraft Optical Peer (`pages.dev`)](https://fieldcraft-optical.pages.dev/) · [`agentify-dom.js`](https://keyrook-labs.github.io/beacongrid/packages/agentify-dom/agentify-dom.js) · **[30-Second Judge Fast-Path](JUDGE.md)**
 
 **A trust directory, live capability prober and drop-in `agentify-dom` bridge for the Open Agentic Web.**
 
@@ -22,6 +22,12 @@ ready date) change as you toggle rush or quantity, then sign the claim check.
 Below BeaconGrid's tabs, a four-step **trust workflow** ribbon (select peer → live 11-check
 probe → test-call bridge → pin signed receipt) shows where the focused peer stands and jumps to
 each step. It steps aside while two peers are compared.
+
+## New in v2.2
+
+- **One-click deep-linked Prompt-Injection Firewall Drill (`?probe=...&drill=injection`):** Judges can open [the featured Fieldcraft Optical injection drill](https://keyrook-labs.github.io/beacongrid/?probe=https://fieldcraft-optical.pages.dev/&drill=injection) directly in one click — live probing the peer and firing the firewall + agent-gate drill automatically.
+- **Expanded live external red-team presets:** Added one-click Verifier probes for live ecosystem peers (**Patok**, **Agent Customs**, **Agent Atlas**, **NandaSeal**) alongside our 3-Origin Suite (**BeaconGrid**, **Fieldcraft Optical**, **PortDesk**, **HarborQuote**).
+- **LLM Tool-Contract Fuzz Suite & Judge Fast-Path:** Added `tests/llm-contract.test.mjs` verifying strict JSON Schema contracts and fuzzy LLM argument safety across BeaconGrid and Fieldcraft actions (plus credential-URL blocking in `agent-gate.js`), and root [`JUDGE.md`](JUDGE.md).
 
 ## New in v2.1
 
