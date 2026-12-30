@@ -13,6 +13,7 @@
 // pin records the key's fingerprint in the visitor's Trusted Peers Ledger, and
 // registry-core.js's keyContinuity() compares every later probe with it.
 import { generateSigningKeys, sha256Hex, signManifestAttestation, verifyManifestAttestation } from "./lib/agentify-dom.js";
+import { inspectNetworkIntegrity } from "./partner-mesh.js";
 
 /** The Trust Passport checks. Weights add up to 100. */
 export const CHECKS = Object.freeze([
@@ -241,19 +242,21 @@ export async function probeSite(input, { fetch: fetchImpl = globalThis.fetch, br
   put("manifest", "pass", sameOrigin ? "Read from this origin (no CORS needed here)." : `Read cross-origin${manifestFile.cors ? ` (Access-Control-Allow-Origin: ${manifestFile.cors})` : ""}.`);
 
   // 2. Manifest shape.
-  const net = Array.isArray(manifest.networks) ? manifest.networks[0] : null;
-  const core = net && typeof net.name === "string" && typeof net.front_man === "string" && typeof net.hocon === "string";
+  const net = Array.isArray(manifest.networks) ? manifest.networks[0] : manifest;
+  const frontMan = net?.front_man ?? manifest.front_man;
+  const networkPath = typeof net?.hocon === "string" ? net.hocon.replace(/^\.\//, "") : null;
+  const core = typeof net?.name === "string" && typeof frontMan === "string" && Boolean(networkPath);
   const extras = [manifest.llm_router?.base_url && "router", manifest.peer_policy && "peer policy", manifest.deployment?.mode === "static" && "static deployment"].filter(Boolean);
-  if (core && extras.length === 3) put("manifest_shape", "pass", `Network ${net.name}, front agent ${net.front_man}, router, peer policy, static deployment.`);
-  else if (core) put("manifest_shape", "partial", `Network ${net.name} and front agent ${net.front_man}; missing ${["router", "peer policy", "static deployment"].filter((x) => !extras.includes(x)).join(", ")}.`);
+  if (core && extras.length === 3) put("manifest_shape", "pass", `Network ${net.name}, front agent ${frontMan}, router, peer policy, static deployment.`);
+  else if (core) put("manifest_shape", "partial", `Network ${net.name} and front agent ${frontMan}; missing ${["router", "peer policy", "static deployment"].filter((x) => !extras.includes(x)).join(", ")}.`);
   else put("manifest_shape", "fail", "networks[0] needs name, front_man and hocon.");
-  Object.assign(passport, { brand: typeof manifest.brand === "string" ? manifest.brand.slice(0, 80) : null, networkName: net?.name || target.networkHint, frontMan: net?.front_man || null, description: typeof net?.description === "string" ? net.description.slice(0, 240) : null });
+  Object.assign(passport, { brand: typeof manifest.brand === "string" ? manifest.brand.slice(0, 80) : null, networkName: net?.name || target.networkHint, frontMan: frontMan || null, description: typeof net?.description === "string" ? net.description.slice(0, 240) : null });
   passport.networkUrl = net?.name ? new URL(net.name, base).href : null;
 
   // 3. The network file and the other public files, in parallel.
   const rel = (path) => new URL(path, base).href;
   const [networkFile, linksFile, mcpFile, wellKnownFile, attestationFile] = await Promise.all([
-    core ? fetchFile(rel(net.hocon)) : Promise.resolve(null),
+    networkPath ? fetchFile(rel(net.hocon)) : Promise.resolve(null),
     fetchFile(rel("links.json")),
     fetchFile(rel("agent-mcp.json")),
     fetchFile(rel(".well-known/nsdeploy.json")),
@@ -262,21 +265,22 @@ export async function probeSite(input, { fetch: fetchImpl = globalThis.fetch, br
   Object.assign(passport.files, { network: tidy(networkFile), links: tidy(linksFile), agentMcp: tidy(mcpFile), wellKnown: tidy(wellKnownFile), attestation: tidy(attestationFile) });
 
   const network = parseJson(networkFile);
+  passport.integrity = inspectNetworkIntegrity(manifest, network);
   if (network && Array.isArray(network.tools)) {
     passport.networkSha256 = networkFile.sha256;
     const agents = network.tools.filter((t) => t && typeof t.name === "string");
-    const front = agents.find((t) => t.name === net.front_man);
+    const front = agents.find((t) => t.name === frontMan);
     passport.agents = agents.filter((t) => !t.toolbox).map((t) => t.name).slice(0, 20);
     passport.agentCount = passport.agents.length;
     if (front) put("network", "pass", `${passport.agentCount} agent${passport.agentCount === 1 ? "" : "s"}; front agent ${front.name} found.`);
-    else put("network", "partial", `The network file has no agent named ${net.front_man}.`);
+    else put("network", "partial", frontMan ? `The network file has no agent named ${frontMan}.` : "The manifest does not name a front agent.");
     if (network.demo_mode) put("network", "partial", "The network sets demo_mode: its agents may invent answers.");
   } else if (networkFile) put("network", "fail", networkFile.ok ? "The network file is not a network definition." : `${net.hocon}: ${networkFile.error}`);
   else put("network", "fail", "The manifest names no network file.");
 
   const mode = manifest.peer_policy?.mode;
   const peers = Array.isArray(manifest.allowed_peers) ? manifest.allowed_peers : [];
-  passport.allowedPeers = peers.slice(0, 20);
+  passport.allowedPeers = peers;
   passport.peerPolicy = typeof mode === "string" ? mode.slice(0, 20) : null;
   if (mode === "closed") put("peer_policy", "pass", `Closed; ${peers.length} allowed peer origin${peers.length === 1 ? "" : "s"}.`);
   else put("peer_policy", "warn", mode ? `peer_policy.mode is "${mode}": the network may contact any site.` : "No peer_policy: the runtime's default applies.");
@@ -288,6 +292,7 @@ export async function probeSite(input, { fetch: fetchImpl = globalThis.fetch, br
   } else put("secrets", "pass", "No API keys, tokens or passwords found in the manifest or network.");
 
   const hasLinks = parseJson(linksFile);
+  passport.links = hasLinks || null;
   if (hasLinks && typeof hasLinks === "object" && "networks" in hasLinks) put("links", "pass", `links.json version ${hasLinks.version ?? "?"}.`);
   else put("links", "warn", linksFile.ok ? "links.json is not a peer-link map." : `links.json: ${linksFile.error}`);
 
@@ -322,7 +327,6 @@ export async function probeSite(input, { fetch: fetchImpl = globalThis.fetch, br
   // 5. Publisher attestation.
   const attestation = parseJson(attestationFile);
   if (attestation) {
-    const networkPath = core ? net.hocon.replace(/^\.\//, "") : null;
     const cache = { "agent-manifest.json": manifestFile, [networkPath]: networkFile, "links.json": linksFile, "agent-mcp.json": mcpFile };
     const read = async (path) => {
       if (typeof path !== "string" || path.includes("..") || /^[a-z]+:/i.test(path)) return null;

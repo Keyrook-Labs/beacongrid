@@ -9,7 +9,7 @@ working system:
 
 | Prompt | What BeaconGrid ships |
 | --- | --- |
-| A directory or discovery agent that lets agents find each other | A directory of all **435 sites** in the official [`agentic_websites.md`](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/agentic_websites.md) (snapshot 2026-12-30, 415 reachable, including our own four merged entries from [PR #481](https://github.com/cognizant-ai-labs/agentic-web/pull/481)), searchable by words, declared action, category and "bridge declared", and **itself callable by other agentic sites** through its action bridge (`search_agent_directory`, `get_registry_state`, `callerOrigins: ["*"]`) |
+| A directory or discovery agent that lets agents find each other | A directory of all **438 sites** in the official [`agentic_websites.md`](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/agentic_websites.md) (snapshot 2026-12-30, 418 reachable, including our own four merged entries from [PR #481](https://github.com/cognizant-ai-labs/agentic-web/pull/481) and [PR #490 SymbioMesh](https://github.com/cognizant-ai-labs/agentic-web/pull/490)), searchable by words, declared action, category and "bridge declared", and **itself callable by other agentic sites** through its action bridge (`search_agent_directory`, `get_registry_state`, `callerOrigins: ["*"]`) |
 | A trust or identity component that lets agents verify who they're talking to | A browser-side prober that reads a site's public agent files, asks its action bridge what it shares, verifies an **ECDSA P-256 publisher attestation**, and scores a transparent **Trust Passport (0–100)** with a SHA-256 manifest pin; plus a signed, append-only **Trusted Peers Ledger** that [catches a changed publisher key](#key-continuity-and-the-key-swap-drill) on every later probe, and a [prompt-injection firewall](#prompt-injection-firewall-and-drill) between a peer's words and BeaconGrid's agent |
 | A reusable JavaScript library that turns any web page into an agent | [`packages/agentify-dom`](packages/agentify-dom/): 14,914 bytes, zero dependencies. `data-oaw-*` attributes or JS specs become runtime actions with schema, refusals, version and total guards, attestation signing and a scaffold that passes the official `build_network.mjs` with 0 errors and 0 warnings |
 
@@ -22,6 +22,14 @@ ready date) change as you toggle rush or quantity, then sign the claim check.
 Below BeaconGrid's tabs, a four-step **trust workflow** ribbon (select peer → live 11-check
 probe → test-call bridge → pin signed receipt) shows where the focused peer stands and jumps to
 each step. It steps aside while two peers are compared.
+
+## What's new in v2.6.0
+
+- **Partner Mesh Verifier.** Each live Trust Passport checks the front man, unique agent names, tool references, and delegated partner labels and allowlists (upstream PRs `#417`, `#419`, `#421`, `#487`). Select **Verify Partner Mesh** to check up to eight declared origins for reachability, CORS, reciprocity, peer policy, and manifest attestation.
+- **SymbioMesh comparison & 438-Site Official Snapshot (2026-12-30).** Refreshed `site/directory-data.js` to **438 official sites (`418` reachable)** including PR #490 `SymbioMesh`, and added **Compare SymbioMesh vs Fieldcraft** (`?compare=symbiomesh`) to the Verifier compare bar.
+- **Passport widget v1.1.0.** `<beacongrid-passport>` shows peer policy and declared peer count, and supports optional `verify-peers` reachability checks.
+
+![BeaconGrid v2.6.0 Verifier showing 439 listed sites (438 official + local Fieldcraft), Spec Integrity pills (Front man, Unique agents, Tool refs, Delegated reachability), Compare SymbioMesh preset, and live Directed Partner Mesh Matrix](docs_dev/screenshot-partner-mesh-v26.png)
 
 ## New in v2.5.0 · Wave 16 (Drop-In `<beacongrid-passport>` Web Component + Live 435-Site Snapshot)
 

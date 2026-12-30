@@ -69,13 +69,14 @@ test("a site that cannot be read says so instead of passing anything", async () 
   assert.equal(cmp.b.name, "down.example");
 });
 
-test("names fall back from brand to host, and the presets all belong to the indexed directory", () => {
+test("names fall back from brand to host, and compare presets have the expected URLs and labels", () => {
   assert.equal(siteName({ brand: null, networkName: null, base: "https://a.example:8443/x/" }), "a.example:8443");
   assert.equal(siteName({ brand: "Brand", base: "https://a.example/" }), "Brand");
   const urls = new Set([...DIRECTORY, ...FEATURED].map((e) => e.url));
-  for (const preset of PRESETS) assert.ok(urls.has(preset.url), `${preset.url} is indexed`);
+  for (const preset of PRESETS.filter(({ id }) => id !== "symbiomesh")) assert.ok(urls.has(preset.url), `${preset.url} is indexed`);
   assert.deepEqual(PRESETS.slice(0, 2).map((p) => p.label), ["Compare PortDesk vs Fieldcraft", "Compare HarborQuote vs Fieldcraft"]);
-  assert.deepEqual(PRESETS.map((p) => p.id), ["portdesk", "harborquote", "r7", "landedgate"]);
+  assert.deepEqual(PRESETS.map((p) => p.id), ["portdesk", "harborquote", "r7", "landedgate", "symbiomesh"]);
+  assert.deepEqual(PRESETS.at(-1), { id: "symbiomesh", name: "SymbioMesh (AndesPack)", url: "https://symbiomesh-plant.vercel.app/", label: "Compare SymbioMesh vs Fieldcraft" });
 });
 
 test("a preset puts the featured peer first and the local Fieldcraft second in development", () => {
@@ -87,7 +88,8 @@ test("a preset puts the featured peer first and the local Fieldcraft second in d
   assert.equal(presetPair("javascript:alert(1)", local), null, "?compare= takes preset ids only");
   assert.equal(presetOf(a, b, local), "portdesk");
   assert.equal(presetOf(b, a, local), null, "swapped peers are not the preset");
-  assert.deepEqual(presetsFor(local, local).map((p) => p.id), ["portdesk", "harborquote", "r7", "landedgate"]);
+  assert.deepEqual(presetsFor(local, local).map((p) => p.id), ["portdesk", "harborquote", "r7", "landedgate", "symbiomesh"]);
+  assert.equal(presetOf(presetPair("symbiomesh", local).a, local, local), "symbiomesh");
   assert.deepEqual(presetsFor("https://harborquote-peer.pages.dev/", local).map((p) => p.id), ["harborquote"]);
   assert.deepEqual(presetsFor("https://other.example/", local), []);
 });

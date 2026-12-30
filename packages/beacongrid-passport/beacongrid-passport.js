@@ -9,12 +9,14 @@
 //
 // MIT License · Keyrook Labs · https://keyrook-labs.github.io/beacongrid/
 
-export const COMPONENT_VERSION = "1.0.0";
+export const COMPONENT_VERSION = "1.1.0";
 export const DEFAULT_HOME = "https://keyrook-labs.github.io/beacongrid/";
 const ATTESTATION_TYPE = "agentify-dom/attestation/v1";
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const ECDSA = { name: "ECDSA", namedCurve: "P-256" };
 const SIG = { name: "ECDSA", hash: "SHA-256" };
+const MAX_PEERS = 8;
+const PEER_TIMEOUT_MS = 3500;
 
 const plain = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 const toBytes = (d) => (typeof d === "string" ? new TextEncoder().encode(d) : d instanceof Uint8Array ? d : new Uint8Array(d));
@@ -95,11 +97,43 @@ export function validateSrc(raw) {
   return { ok: true, base, origin: url.origin, https: url.protocol === "https:" };
 }
 
+/** Count readable peer manifests without loading their networks or bridges. */
+async function inspectPeers(allowed, origin, fetchImpl, timeoutMs = PEER_TIMEOUT_MS) {
+  const peers = new Map();
+  for (const value of allowed) {
+    if (typeof value !== "string") continue;
+    const target = validateSrc(value);
+    if (target.ok && target.origin !== origin && !peers.has(target.origin)) peers.set(target.origin, target.base);
+    if (peers.size === MAX_PEERS) break;
+  }
+  const checks = await Promise.all([...peers.values()].map(async (base) => {
+    const controller = new AbortController();
+    let timer;
+    const timeout = new Promise((resolve) => {
+      timer = setTimeout(() => { resolve(false); controller.abort(); }, timeoutMs);
+    });
+    const read = async () => {
+      try {
+        const response = await fetchImpl(new URL("agent-manifest.json", base), { credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", signal: controller.signal });
+        return response.ok && plain(await response.json());
+      } catch {
+        return false;
+      }
+    };
+    try {
+      return await Promise.race([read(), timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }));
+  return { total: checks.length, reachable: checks.filter(Boolean).length };
+}
+
 /**
  * Inspect an Open Agentic Website directly from the browser (or Node 22+ in tests).
  *
  * :param src: Site folder URL (or manifest URL).
- * :param options: {fetch}.
+ * :param options: {fetch, verifyPeers, peerTimeoutMs}.
  * :return: Plain passport summary object.
  */
 export async function inspectPassport(src, options = {}) {
@@ -122,11 +156,14 @@ export async function inspectPassport(src, options = {}) {
   let manifest;
   try {
     manifest = JSON.parse(new TextDecoder().decode(manifestBytes));
+    if (!plain(manifest)) throw new TypeError("Expected a manifest object.");
   } catch {
     return { ok: false, base: checked.base, origin: checked.origin, manifestSha256, tier: "invalid", label: "Invalid Manifest", tone: "bad", reason: "agent-manifest.json is not valid JSON." };
   }
   const net = Array.isArray(manifest.networks) ? manifest.networks[0] || {} : {};
   const peerPolicy = manifest.peer_policy?.mode || "undeclared";
+  const allowed = Array.isArray(manifest.allowed_peers) ? manifest.allowed_peers : [];
+  const peerProbe = options.verifyPeers ? inspectPeers(allowed, checked.origin, fetchImpl, options.peerTimeoutMs) : null;
   const hasBridge = Boolean(manifest.actions?.bridge);
   const byok = Boolean(manifest.llm_router?.byok_router);
   const brand = manifest.brand || net.name || new URL(checked.base).host;
@@ -171,6 +208,8 @@ export async function inspectPassport(src, options = {}) {
     network: net.name || null,
     frontAgent: net.front_man || null,
     peerPolicy,
+    allowedPeers: allowed.length,
+    peerReachability: await peerProbe,
     hasBridge,
     byok,
     https: checked.https,
@@ -195,6 +234,7 @@ const STYLE = `
 .mark { width: 16px; height: 16px; flex-shrink: 0; }
 .title { font-weight: 700; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pill { font: 700 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.04em; text-transform: uppercase; padding: 4px 8px; border: 1px solid var(--pill-bd); background: var(--pill-bg); color: var(--pill-fg); white-space: nowrap; }
+.mesh-pill { display: inline-block; border: 1px solid #d1d5db; background: #f3f4f6; padding: 2px 5px; white-space: normal; overflow-wrap: anywhere; }
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; padding: 8px 0; border-top: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; }
 .k { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: #6b7280; }
 .v { display: block; font: 600 11.5px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; color: #111827; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -221,7 +261,7 @@ function el(tag, attrs = {}, ...kids) {
 if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined") {
   class BeaconGridPassportElement extends HTMLElement {
     static get observedAttributes() {
-      return ["src", "home"];
+      return ["src", "home", "verify-peers"];
     }
 
     constructor() {
@@ -232,25 +272,30 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
     }
 
     connectedCallback() {
-      if (this._data) this._render(this._data);
-      else this.refresh();
+      this.refresh();
     }
 
-    attributeChangedCallback() {
-      if (this.isConnected && !this._data) this.refresh();
+    attributeChangedCallback(name, before, after) {
+      if (before === after) return;
+      if (name === "src") this._data = null;
+      if (this.isConnected) this.refresh();
     }
 
     /** Hydrate immediately from an existing BeaconGrid passport object (optional). */
     setPassport(passport) {
       if (!passport) return;
       const att = passport.attestation || {};
+      const allowed = Array.isArray(passport.allowedPeers) ? passport.allowedPeers : [];
       const status = att.present ? (passport.tampered ? "tampered" : att.signatureValid && att.originBound !== false ? "verified" : "invalid") : "absent";
       const tone = !passport.ok || passport.tier === "tampered" ? "bad" : passport.score >= 80 ? "good" : "fair";
       this._data = {
         ok: Boolean(passport.ok),
         base: passport.base || passport.input,
+        origin: passport.origin,
         brand: passport.brand || passport.networkName || passport.origin || "Open Agentic Site",
         peerPolicy: passport.peerPolicy || "undeclared",
+        allowedPeers: allowed.length,
+        allowed,
         hasBridge: passport.bridge?.status === "connected" || Boolean(passport.actions?.bridge),
         manifestSha256: passport.manifestSha256 || "—",
         attestation: {
@@ -262,18 +307,28 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
         label: passport.score !== undefined ? `${passport.score}/100 ${passport.tierLabel || passport.tier}` : (passport.tierLabel || "Verified"),
         tone,
       };
-      this._render(this._data);
+      this.refresh();
     }
 
     async refresh() {
+      const ticket = ++this._ticket;
+      const verifyPeers = this.hasAttribute("verify-peers");
+      if (this._data) {
+        const data = this._data;
+        this._render(data);
+        if (this.isConnected && verifyPeers) {
+          const peerReachability = await inspectPeers(data.allowed, data.origin, globalThis.fetch.bind(globalThis));
+          if (ticket === this._ticket) this._render({ ...data, peerReachability });
+        }
+        return;
+      }
       const src = this.getAttribute("src");
       if (!src) {
         this._renderLoading("Set src=\"https://your-site.example/\" to verify live.");
         return;
       }
-      const ticket = ++this._ticket;
       this._renderLoading(`Verifying ${src}…`);
-      const data = await inspectPassport(src);
+      const data = await inspectPassport(src, { verifyPeers });
       if (ticket !== this._ticket) return;
       this._render(data);
     }
@@ -314,6 +369,10 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
           ? "No publisher attestation"
           : (d.attestation?.reason || d.attestation?.status || "Unverified");
       const kv = (k, v) => el("div", {}, el("span", { class: "k" }, k), el("span", { class: "v", title: v }, v));
+      const policy = String(d.peerPolicy || "undeclared");
+      const peers = d.allowedPeers || 0;
+      const reach = d.peerReachability;
+      const mesh = `${policy[0].toUpperCase()}${policy.slice(1)} · ${peers} ${peers === 1 ? "peer" : "peers"}${reach?.total ? ` · ${reach.reachable}/${reach.total} reachable` : ""}`;
       const mark = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       mark.setAttribute("viewBox", "0 0 24 24");
       mark.setAttribute("class", "mark");
@@ -328,7 +387,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
           ? el("div", { class: "grid" },
             kv("Manifest SHA-256", sha),
             kv("Publisher Signature", sig),
-            kv("Peer Policy", d.peerPolicy || "undeclared"),
+            el("div", {}, el("span", { class: "k" }, "Peer Mesh"), el("span", { class: "v mesh-pill" }, mesh)),
             kv("Action Bridge", d.hasBridge ? "Declared" : "None"))
           : el("p", { class: "err" }, d.reason || "Could not verify site."),
         el("div", { class: "foot" },

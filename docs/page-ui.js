@@ -13,6 +13,7 @@ import { createWireTrace, frameText, traceSummary, tracedClient } from "./wire-t
 import { SUITE_FILENAME, SUITE_ID, SUITE_STATUS, runSuite, suiteMarkdown, suiteReport, suiteSummary, suiteTargets } from "./suite.js";
 import { CATEGORIES as DIRECTIVES, revealSegments, scanPeer } from "./injection-guard.js";
 import { simulateInjection } from "./injection-drill.js";
+import { formatMeshSummary, probePartnerMesh } from "./partner-mesh.js";
 
 export { scoreTone };
 
@@ -904,7 +905,7 @@ export class BeaconUI {
             h("dt", {}, "Manifest SHA-256"), h("dd", { class: "mono hash" }, p.manifestSha256),
             h("dt", {}, "Network SHA-256"), h("dd", { class: "mono hash" }, p.networkSha256 || "—"),
             h("dt", {}, "Agents"), h("dd", { class: "mono" }, (p.agents || []).join(", ") || "—"),
-            h("dt", {}, "Allowed peers"), h("dd", { class: "mono" }, (p.allowedPeers || []).join(", ") || "none"),
+            h("dt", {}, "Allowed peers"), h("dd", { class: "mono" }, (p.allowedPeers || []).slice(0, 20).join(", ") || "none"),
           ),
           h("div", { id: "pin-box", class: "pin-box" }, BeaconUI.pinBox(p)),
         ),
@@ -1006,18 +1007,78 @@ export class BeaconUI {
         );
       }
     } } }, "Preview Widget");
+    const meshSlot = h("div", { class: "mesh-slot", id: "partner-mesh", "aria-live": "polite", hidden: true });
+    const verifyMesh = h("button", { type: "button", class: "secondary small", id: "verify-partner-mesh", "aria-controls": "partner-mesh", "aria-expanded": "false", on: { click: async () => {
+      verifyMesh.disabled = true;
+      verifyMesh.setAttribute("aria-expanded", "true");
+      meshSlot.hidden = false;
+      meshSlot.replaceChildren(h("p", { class: "muted small", role: "status" }, "Checking declared partner origins…"));
+      try {
+        meshSlot.replaceChildren(BeaconUI.partnerMatrix(await probePartnerMesh(p)));
+      } catch {
+        meshSlot.replaceChildren(h("p", { class: "diag" }, "Could not check the partner mesh. Try again."));
+      } finally {
+        verifyMesh.disabled = false;
+      }
+    } } }, "Verify Partner Mesh");
     const permalink = probePermalink(p.base, home);
     return h("div", { class: "share-wrap" },
       h("div", { class: "share-bar" },
         copy,
         copyEmbed,
         previewEmbed,
+        verifyMesh,
         exportJson,
         BeaconUI.auditButtons([p], status),
         h("a", { class: "share-link mono", href: permalink, title: "Permalink: opens BeaconGrid's verifier and probes this site" }, permalink.replace(/^https?:\/\//, "")),
         status,
       ),
+      BeaconUI.specIntegrity(p.integrity),
+      meshSlot,
       embedSlot,
+    );
+  }
+
+  static specIntegrity(integrity) {
+    const ready = integrity?.networkReadable;
+    const duplicate = integrity?.duplicateAgents || [];
+    const invalid = integrity?.invalidToolRefs.length || 0;
+    const label = integrity?.unlabelledPartners.length || 0;
+    const allow = integrity?.unallowedPartners.length || 0;
+    const checks = [
+      [419, "Front man", integrity?.frontManValid, "The front man is missing or names an undeclared agent."],
+      [417, "Unique agents", ready && !duplicate.length, `Repeated agent names: ${duplicate.join(", ")}.`],
+      [421, "Tool refs", ready && !invalid, `${invalid} invalid tool ${invalid === 1 ? "reference" : "references"}.`],
+      [487, "Delegated reachability", integrity?.frontManValid && !label && !allow, `${label} origins lack labels · ${allow} origins are outside the closed allowlist.`],
+    ];
+    return h("section", { class: "mesh-integrity", "aria-label": "Spec Integrity" },
+      h("h3", {}, "Spec Integrity"),
+      ...checks.map(([pr, name, ok, detail]) => {
+        const checked = ready && (pr !== 487 || integrity.frontManValid);
+        const status = checked ? ok ? "Pass" : "Fail" : "Unchecked";
+        return h("span", { class: `badge ${checked ? ok ? "ok" : "bad" : "muted"}`, title: `PR #${pr} · ${checked ? ok ? "Pass" : detail : "Could not check this rule."}`, "aria-label": `${name}, PR #${pr}, ${status}` }, name);
+      }),
+    );
+  }
+
+  static partnerMatrix(mesh) {
+    const status = { reachable: "Reachable", "cors-blocked": "CORS-blocked", unreachable: "Unreachable" };
+    const tone = { reachable: "ok", "cors-blocked": "tier-cors-blocked", unreachable: "bad" };
+    const reciprocity = { mutual: "Mutual", "one-way": "One-way", unknown: "Unknown" };
+    const rows = mesh.edges.map((edge) => h("tr", {},
+      h("th", { scope: "row", class: "mono", title: edge.toUrl }, edge.toOrigin,
+        edge.manifestName ? h("span", { class: "mesh-peer-name" }, edge.manifestName) : null),
+      h("td", { title: edge.reason }, badge(tone[edge.status], status[edge.status])),
+      h("td", { class: "mesh-policy" }, edge.peerPolicy || "—"),
+      h("td", { class: edge.reciprocity === "mutual" ? "ok-text" : "muted" }, reciprocity[edge.reciprocity]),
+      h("td", { class: edge.attested ? "ok-text" : "muted", title: edge.attested ? "Publisher signature, origin and manifest digest verified." : "No verified publisher attestation for the manifest." }, edge.attested ? "Verified" : "—"),
+    ));
+    return h("section", { "aria-labelledby": "mesh-title" },
+      h("div", { class: "mesh-head" }, h("h3", { id: "mesh-title" }, "Directed Partner Mesh Matrix"),
+        h("span", { class: "mono small muted" }, formatMeshSummary(mesh))),
+      h("table", { class: "mesh-table", "aria-labelledby": "mesh-title" },
+        h("thead", {}, h("tr", {}, ["Target Origin", "Status", "Peer Policy", "Reciprocity", "Attestation"].map((name) => h("th", { scope: "col" }, name)))),
+        h("tbody", {}, rows.length ? rows : h("tr", {}, h("td", { colspan: 5, class: "muted" }, "This passport declares no other partner origins.")))),
     );
   }
 

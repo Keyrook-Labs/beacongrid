@@ -13,6 +13,7 @@ import { ROOT } from "./helpers.mjs";
 const MANIFEST_JSON = JSON.stringify({
   brand: "Atlas Customs Desk",
   peer_policy: { mode: "closed" },
+  allowed_peers: ["https://readable.example", "https://blocked.example"],
   llm_router: { base_url: "https://api.otari.ai/api/v1", byok_router: "https://api.otari.ai/api/v1" },
   actions: { bridge: "./bridge/action-bridge.html" },
   networks: [{ name: "atlas", front_man: "atlas_desk", hocon: "./atlas.network.json" }],
@@ -30,7 +31,7 @@ test("packages/beacongrid-passport/beacongrid-passport.js matches site/lib/beaco
   const pkg = await readFile(path.join(ROOT, "packages/beacongrid-passport/beacongrid-passport.js"));
   const vendored = await readFile(path.join(ROOT, "site/lib/beacongrid-passport.js"));
   assert.ok(pkg.equals(vendored), "site/lib/beacongrid-passport.js must match packages/beacongrid-passport/beacongrid-passport.js");
-  assert.equal(COMPONENT_VERSION, "1.0.0");
+  assert.equal(COMPONENT_VERSION, "1.1.0");
 });
 
 test("validateSrc accepts https:// and loopback http://, and refuses unsafe schemes and credentials", () => {
@@ -63,6 +64,8 @@ test("inspectPassport verifies a real ECDSA P-256 publisher attestation end-to-e
   assert.equal(good.attestation.status, "verified");
   assert.equal(good.attestation.publisher, "Atlas Trade Systems");
   assert.equal(good.peerPolicy, "closed");
+  assert.equal(good.allowedPeers, 2);
+  assert.equal(good.peerReachability, null);
   assert.equal(good.hasBridge, true);
 
   // 2. 1-byte manifest tamper -> Tampered (bad)
@@ -98,6 +101,35 @@ test("inspectPassport verifies a real ECDSA P-256 publisher attestation end-to-e
   });
   assert.equal(blocked.ok, false);
   assert.equal(blocked.tier, "blocked");
+});
+
+test("verifyPeers counts readable manifests, dedupes origins and bounds hanging reads", async () => {
+  const origin = "https://atlas.example";
+  const requested = [];
+  const fetch = async (url, init) => {
+    if (url.origin === origin) return mockFetch({ "agent-manifest.json": MANIFEST_JSON })(url);
+    requested.push(url.href);
+    assert.equal(init.credentials, "omit");
+    if (url.origin === "https://blocked.example") return new Promise(() => {});
+    return Response.json({ brand: "Readable peer" });
+  };
+  const off = await inspectPassport(origin, { fetch });
+  assert.equal(off.allowedPeers, 2);
+  assert.deepEqual(requested, []);
+  const on = await inspectPassport(origin, { fetch, verifyPeers: true, peerTimeoutMs: 15 });
+  assert.deepEqual(on.peerReachability, { total: 2, reachable: 1 });
+  assert.deepEqual(requested, ["https://readable.example/agent-manifest.json", "https://blocked.example/agent-manifest.json"]);
+  const manifest = JSON.parse(MANIFEST_JSON);
+  manifest.allowed_peers.push(origin, "https://readable.example/again", "http://evil.example", ...Array.from({ length: 9 }, (_, i) => `https://peer${i}.example`));
+  const capped = await inspectPassport(origin, { verifyPeers: true, fetch: async (url) => {
+    if (url.origin !== origin) return Response.json({});
+    return url.pathname === "/agent-manifest.json" ? Response.json(manifest) : new Response(null, { status: 404 });
+  } });
+  assert.equal(capped.allowedPeers, 14);
+  assert.deepEqual(capped.peerReachability, { total: 8, reachable: 8 });
+  delete manifest.allowed_peers;
+  const none = await inspectPassport(origin, { fetch: mockFetch({ "agent-manifest.json": JSON.stringify(manifest) }) });
+  assert.equal(none.allowedPeers, 0);
 });
 
 test("embedSnippet produces a safe two-line HTML snippet escaping quotes and angle brackets", () => {

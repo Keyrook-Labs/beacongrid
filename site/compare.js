@@ -11,6 +11,7 @@ export const PRESETS = Object.freeze([
   Object.freeze({ id: "harborquote", name: "HarborQuote", url: "https://harborquote-peer.pages.dev/", label: "Compare HarborQuote vs Fieldcraft" }),
   Object.freeze({ id: "r7", name: "R7 Agentic Trust Mesh", url: "https://r7ai.xyz/agentic/", label: "Compare R7 Trust Mesh vs Fieldcraft" }),
   Object.freeze({ id: "landedgate", name: "LandedGate", url: "https://landedgate.pages.dev/", label: "Compare LandedGate vs Fieldcraft" }),
+  Object.freeze({ id: "symbiomesh", name: "SymbioMesh (AndesPack)", url: "https://symbiomesh-plant.vercel.app/", label: "Compare SymbioMesh vs Fieldcraft" }),
 ]);
 
 /**
