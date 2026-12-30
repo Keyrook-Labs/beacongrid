@@ -685,17 +685,30 @@ export class BeaconUI {
       p ? BeaconUI.auditButtons([p], auditStatus) : null,
       auditStatus,
     );
+    const COMPARE_SHORT = {
+      portdesk: "PortDesk",
+      harborquote: "HarborQuote",
+      r7: "R7 Mesh",
+      landedgate: "LandedGate",
+      symbiomesh: "SymbioMesh",
+      verimesh: "VeriMesh",
+      "taught-elsewhere": "Taught Else",
+    };
     const fieldcraft = localPeerBase(location.href);
     const presets = presetsFor(entry.base, fieldcraft);
     const foot = !p && !presets.length ? null : h("div", { class: "card-foot" },
       p ? h("button", { type: "button", class: "link full-report", on: { click: () => { BeaconUI.selectTab("verifier"); BeaconUI.runReport(entry.base); } } }, "Full report →") : null,
-      presets.length ? h("span", { class: "card-compare" }, h("span", { class: "muted" }, "Compare:"),
-        presets.map((preset) => h("button", { type: "button", class: "link", "data-compare": preset.id, title: preset.label, "aria-label": preset.label, on: { click: () => BeaconUI.runPreset(preset.id) } }, entry.base === fieldcraft ? preset.name : "Fieldcraft"))) : null,
+      presets.length ? h("div", { class: "card-compare" }, h("span", { class: "compare-label muted" }, "Compare live:"),
+        presets.map((preset) => h("button", { type: "button", class: "compare-pill", "data-compare": preset.id, title: preset.label, "aria-label": preset.label, on: { click: () => BeaconUI.runPreset(preset.id) } }, entry.base === fieldcraft ? (COMPARE_SHORT[preset.id] || preset.name) : "Fieldcraft"))) : null,
     );
     if (!p) {
       if (pinned?.payload.kind === "pin") pinBox.append(h("span", { class: "pin-status ok-text" }, `${pinLine} · probe to verify key`));
+      const readyStrip = h("div", { class: "check-strip check-strip-ready", role: "img", "aria-label": "11 live checks queued: TLS, CORS, manifest, network, policy, secrets, bridge, scope, discovery, links, ECDSA" },
+        ...["TLS", "CORS", "Manifest", "Network", "Policy", "Secrets", "Bridge", "Scope", "Discovery", "Links", "ECDSA P-256"].map((label) =>
+          h("span", { class: "check-seg ready", title: `${label} — click Probe live to verify` })),
+      );
       return [
-        h("div", { class: "passport-top" }, gauge(null), h("div", { class: "score-meta" }, h("span", { class: "score-title" }, "Trust passport"), h("span", { class: "muted small" }, "Not probed · 11 live checks ready"))),
+        h("div", { class: "passport-top" }, gauge(null), h("div", { class: "score-meta" }, h("span", { class: "score-title" }, "Trust passport"), h("span", { class: "muted small" }, "11 live checks · zero unprompted calls"), readyStrip)),
         controls,
         pinned?.payload.kind === "pin" ? pinBox : null,
         foot,
