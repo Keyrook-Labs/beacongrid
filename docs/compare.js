@@ -227,3 +227,23 @@ export function buildComparison(a, b, { declared = [] } = {}) {
     : `Same result on all ${checks.length} checks.`;
   return { ...sides, leader, scoreDelta, posture, checks, differingChecks, differingPosture: posture.filter((row) => row.differs).map((row) => row.id), verdict: `${head} ${tail}` };
 }
+
+/**
+ * Format a live two-site Trust Passport comparison as concise Markdown for GitHub PRs or Devpost.
+ */
+export function comparisonToMarkdown(cmp) {
+  const lines = [
+    `### BeaconGrid Trust Comparison: ${cmp.a.name} (${cmp.a.score}/100) vs ${cmp.b.name} (${cmp.b.score}/100)`,
+    "",
+    `> ${cmp.verdict}`,
+    "",
+    `| Check | Weight | ${cmp.a.name} | ${cmp.b.name} |`,
+    "| --- | ---: | --- | --- |",
+    ...cmp.checks.map((row) =>
+      `| ${row.label}${row.differs ? " *" : ""} | ${row.weight} | ${row.a.status.toUpperCase()} (${row.a.points}/${row.weight}) | ${row.b.status.toUpperCase()} (${row.b.points}/${row.weight}) |`
+    ),
+    "",
+    `_Generated live by BeaconGrid · ${cmp.a.probedAt}_`,
+  ];
+  return lines.join("\n") + "\n";
+}

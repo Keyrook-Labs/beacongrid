@@ -5,7 +5,7 @@ import { CATEGORIES, SNAPSHOT_TIERS, TrustLedger, declaresAction, ecosystemCensu
 import { DIRECTORY_META, FEATURED_META } from "./directory-data.js";
 import { browserBridgeCall, publisherKey } from "./verifier.js";
 import { STEPS, journeySteps } from "./journey.js";
-import { PRESETS, buildComparison, presetOf, presetPair, presetsFor, readDeclaredScope, siteName } from "./compare.js";
+import { PRESETS, buildComparison, comparisonToMarkdown, presetOf, presetPair, presetsFor, readDeclaredScope, siteName } from "./compare.js";
 import { RUNS, benchmarkBridge, formatBytes, formatMs, sharedScale } from "./bridge-bench.js";
 import { PUBLIC_HOME, badgeMarkdown, embedSnippet, parseProbeParam, passportFilename, passportReportText, probePermalink, scoreTone } from "./passport-share.js";
 import { auditFilename, auditJson, auditMarkdown, auditReport, redactDeep } from "./audit-export.js";
@@ -1666,6 +1666,28 @@ export class BeaconUI {
     const cells = targets.map((target, i) => h("div", { class: "bench-side", "data-bench": i ? "b" : "a" },
       h("p", { class: "small muted" }, target ? [h("code", {}, target.name), ` · ${RUNS} calls over its hidden bridge frame, not timed yet`] : "No shared read to time.")));
     const benchButton = h("button", { type: "button", class: "small", id: "compare-bench", disabled: !targets.some(Boolean), on: { click: () => BeaconUI.benchmarkPair(passports, targets, cells, benchButton) } }, "Run 3-Call Bridge Benchmark");
+    const copyDiffBtn = h("button", { type: "button", class: "small", id: "compare-copy-md", on: {
+      click: async () => {
+        try {
+          await navigator.clipboard.writeText(comparisonToMarkdown(cmp));
+          copyDiffBtn.textContent = "Copied Diff (.md)";
+          setTimeout(() => { copyDiffBtn.textContent = "Copy Diff (.md)"; }, 1600);
+        } catch {
+          BeaconUI.download(`beacongrid-compare-${cmp.a.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.md`, comparisonToMarkdown(cmp), "text/markdown");
+        }
+      },
+    } }, "Copy Diff (.md)");
+    const heatRow = (key) => h("div", { class: "compare-heat-row", role: "img", "aria-label": `${cmp[key].name} ${cmp[key].score}/100 check distribution` },
+      h("span", { class: "compare-heat-name", title: cmp[key].name }, cmp[key].name),
+      h("span", { class: "compare-heat-score mono" }, `${cmp[key].score}/100`),
+      h("div", { class: "compare-heat-bar" },
+        cmp.checks.map((row) => h("span", {
+          class: `compare-heat-cell ${row[key].status}${row.differs ? " differs" : ""}`,
+          style: `flex-grow:${row.weight}`,
+          title: `${CARD_LABEL[row.id] || row.label}: ${row[key].points}/${row.weight} (${row[key].status})`,
+        })),
+      ),
+    );
     const saved = h("span", { class: "visually-hidden", role: "status", "aria-live": "polite" });
     const preset = presetOf(passports[0].input, passports[1].input, localPeerBase(location.href));
     return h("div", { class: "compare" },
@@ -1675,10 +1697,11 @@ export class BeaconUI {
           h("span", { class: "vs", "aria-hidden": "true" }, "vs"),
           h("p", {}, cmp.verdict),
           h("span", { class: "mono muted", title: `Probed from ${passports[0].callerOrigin}` }, `Both probed live ${cmp.a.probedAt.slice(11, 19)} UTC`),
-          h("div", { class: "verdict-actions" }, benchButton, BeaconUI.auditButtons(passports, saved, preset)),
+          h("div", { class: "verdict-actions" }, benchButton, copyDiffBtn, BeaconUI.auditButtons(passports, saved, preset)),
           saved,
         ),
         peer("b", passports[1]),
+        h("div", { class: "compare-heat" }, heatRow("a"), heatRow("b")),
         h("div", { class: "compare-bench", "aria-live": "polite" }, cells),
       ),
       h("div", { class: "compare-grid" }, h("div", { class: "sheet" }, posture), h("div", { class: "sheet" }, checks)),

@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
-import { PRESETS, buildComparison, declaredCallerOrigins, presetOf, presetPair, presetsFor, readDeclaredScope, siteName } from "../site/compare.js";
+import { PRESETS, buildComparison, comparisonToMarkdown, declaredCallerOrigins, presetOf, presetPair, presetsFor, readDeclaredScope, siteName } from "../site/compare.js";
 import { DIRECTORY, FEATURED } from "../site/directory-data.js";
 import { localPeerBase } from "../site/registry-core.js";
 import { CHECKS, probeSite } from "../site/verifier.js";
@@ -177,4 +177,12 @@ test("the shared-actions row lists each action the bridge offers", async () => {
   assert.equal(fact(cmp, "bridge").label, "Shared bridge actions");
   assert.deepEqual(fact(cmp, "bridge").a.actions, [{ name: "list_calibration_services", effect: "read" }, { name: "estimate_turnaround", effect: "read" }]);
   assert.deepEqual(fact(cmp, "bridge").b.actions.map((a) => [a.name, a.effect]), [["estimate_turnaround", "read"], ["reserve_job_ticket", "irreversible"]]);
+});
+
+test("comparisonToMarkdown outputs a concise weighted diff table flagging differing checks", async () => {
+  const cmp = buildComparison(await probe(FIELDCRAFT), await weakPeer());
+  const md = comparisonToMarkdown(cmp);
+  assert.match(md, /^### BeaconGrid Trust Comparison:/);
+  assert.match(md, /\| Check \| Weight \|/);
+  assert.match(md, /\* \|/);
 });
