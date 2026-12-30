@@ -693,6 +693,8 @@ export class BeaconUI {
       symbiomesh: "SymbioMesh",
       verimesh: "VeriMesh",
       "taught-elsewhere": "Taught Else",
+      fieldsense: "FieldSense",
+      clearport: "ClearPort",
     };
     const fieldcraft = localPeerBase(location.href);
     const presets = presetsFor(entry.base, fieldcraft);

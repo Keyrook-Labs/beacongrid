@@ -14,6 +14,8 @@ export const PRESETS = Object.freeze([
   Object.freeze({ id: "symbiomesh", name: "SymbioMesh (AndesPack)", url: "https://symbiomesh-plant.vercel.app/", label: "Compare SymbioMesh vs Fieldcraft" }),
   Object.freeze({ id: "verimesh", name: "VeriMesh Procurement Desk", url: "https://andrewyghub.github.io/verimesh-agentic-web/", label: "Compare VeriMesh vs Fieldcraft" }),
   Object.freeze({ id: "taught-elsewhere", name: "Taught Elsewhere", url: "https://taught-elsewhere.pages.dev/", label: "Compare Taught Elsewhere vs Fieldcraft" }),
+  Object.freeze({ id: "fieldsense", name: "FieldSense Mesh Hub", url: "https://fieldsense-mesh-hub.pages.dev/", label: "Compare FieldSense vs Fieldcraft" }),
+  Object.freeze({ id: "clearport", name: "ClearPort Customs Desk", url: "https://clearport-customs-desk.pinnaclefi-app.workers.dev/", label: "Compare ClearPort vs Fieldcraft" }),
 ]);
 
 /**
