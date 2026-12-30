@@ -9,7 +9,7 @@
 //
 // MIT License · Keyrook Labs · https://keyrook-labs.github.io/beacongrid/
 
-export const COMPONENT_VERSION = "1.1.0";
+export const COMPONENT_VERSION = "1.2.0";
 export const DEFAULT_HOME = "https://keyrook-labs.github.io/beacongrid/";
 const ATTESTATION_TYPE = "agentify-dom/attestation/v1";
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -17,6 +17,15 @@ const ECDSA = { name: "ECDSA", namedCurve: "P-256" };
 const SIG = { name: "ECDSA", hash: "SHA-256" };
 const MAX_PEERS = 8;
 const PEER_TIMEOUT_MS = 3500;
+const SECRET_PATTERNS = [
+  ["OpenAI key", /\bsk-(?:proj-)?[A-Za-z0-9_-]{32,}/],
+  ["OpenRouter key", /\bsk-or-v1-[a-f0-9]{40,}/],
+  ["Anthropic key", /\bsk-ant-[A-Za-z0-9_-]{32,}/],
+  ["Otari key", /\botk_[A-Za-z0-9_]{24,}/],
+  ["Google API key", /\bAIza[0-9A-Za-z_-]{35}/],
+  ["AWS key", /\bAKIA[0-9A-Z]{16}\b/],
+  ["GitHub token", /\bgh[pousr]_[A-Za-z0-9]{36,}/],
+];
 
 const plain = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 const toBytes = (d) => (typeof d === "string" ? new TextEncoder().encode(d) : d instanceof Uint8Array ? d : new Uint8Array(d));
@@ -129,11 +138,63 @@ async function inspectPeers(allowed, origin, fetchImpl, timeoutMs = PEER_TIMEOUT
   return { total: checks.length, reachable: checks.filter(Boolean).length };
 }
 
+/** Check client-direct BYOK router safety and absence of hardcoded API keys in agent-manifest.json. */
+export function checkKeyHygiene(manifest, manifestText, origin) {
+  const issues = [];
+  for (const [label, re] of SECRET_PATTERNS) {
+    if (re.test(manifestText)) issues.push(`Manifest exposes what looks like a ${label}.`);
+  }
+  const router = plain(manifest?.llm_router) ? manifest.llm_router : null;
+  if (router?.mock === true) issues.push("llm_router.mock is true.");
+  const byokRaw = typeof router?.byok_router === "string" ? router.byok_router.trim() : "";
+  let byokOrigin = null;
+  if (!byokRaw) {
+    issues.push("No BYOK router URL declared.");
+  } else {
+    const parsed = validateSrc(byokRaw);
+    if (!parsed.ok) {
+      issues.push(`Unsafe byok_router (${parsed.reason})`);
+    } else {
+      byokOrigin = parsed.origin;
+      let siteHost = "";
+      try { siteHost = new URL(origin).hostname; } catch {}
+      if (byokOrigin === origin && !LOOPBACK.has(siteHost)) {
+        issues.push("byok_router points to this site's own origin (visitor API keys must go directly to the LLM provider/router).");
+      }
+    }
+  }
+  return { ok: issues.length === 0, byokOrigin, issues };
+}
+
+/** Optional lightweight network graph integrity probe (front_man, unique agents, model_name). */
+async function inspectNetworkGraph(manifest, base, fetchImpl) {
+  const net = Array.isArray(manifest?.networks) ? manifest.networks[0] : null;
+  if (!net || typeof net.hocon !== "string") return { ok: false, agentCount: 0, frontManValid: false, duplicateAgents: [], modelName: null };
+  try {
+    const res = await fetchImpl(new URL(net.hocon.replace(/^\.\//, ""), base));
+    if (!res.ok) return { ok: false, agentCount: 0, frontManValid: false, duplicateAgents: [], modelName: null };
+    const doc = await res.json();
+    const tools = Array.isArray(doc?.tools) ? doc.tools : [];
+    const seen = new Set();
+    const dupes = new Set();
+    for (const tool of tools) {
+      if (typeof tool?.name !== "string" || !tool.name) continue;
+      if (seen.has(tool.name)) dupes.add(tool.name);
+      else seen.add(tool.name);
+    }
+    const frontManValid = Boolean(net.front_man && seen.has(net.front_man));
+    const modelName = typeof doc?.llm_config?.model_name === "string" && doc.llm_config.model_name.trim() ? doc.llm_config.model_name.trim() : null;
+    return { ok: frontManValid && dupes.size === 0 && Boolean(modelName), agentCount: seen.size, frontManValid, duplicateAgents: [...dupes], modelName };
+  } catch {
+    return { ok: false, agentCount: 0, frontManValid: false, duplicateAgents: [], modelName: null };
+  }
+}
+
 /**
  * Inspect an Open Agentic Website directly from the browser (or Node 22+ in tests).
  *
  * :param src: Site folder URL (or manifest URL).
- * :param options: {fetch, verifyPeers, peerTimeoutMs}.
+ * :param options: {fetch, verifyPeers, verifyNetwork, peerTimeoutMs}.
  * :return: Plain passport summary object.
  */
 export async function inspectPassport(src, options = {}) {
@@ -153,9 +214,10 @@ export async function inspectPassport(src, options = {}) {
   }
   const manifestBytes = new Uint8Array(await manifestRes.arrayBuffer());
   const manifestSha256 = await sha256Hex(manifestBytes);
+  const manifestText = new TextDecoder().decode(manifestBytes);
   let manifest;
   try {
-    manifest = JSON.parse(new TextDecoder().decode(manifestBytes));
+    manifest = JSON.parse(manifestText);
     if (!plain(manifest)) throw new TypeError("Expected a manifest object.");
   } catch {
     return { ok: false, base: checked.base, origin: checked.origin, manifestSha256, tier: "invalid", label: "Invalid Manifest", tone: "bad", reason: "agent-manifest.json is not valid JSON." };
@@ -164,6 +226,8 @@ export async function inspectPassport(src, options = {}) {
   const peerPolicy = manifest.peer_policy?.mode || "undeclared";
   const allowed = Array.isArray(manifest.allowed_peers) ? manifest.allowed_peers : [];
   const peerProbe = options.verifyPeers ? inspectPeers(allowed, checked.origin, fetchImpl, options.peerTimeoutMs) : null;
+  const networkProbe = options.verifyNetwork ? inspectNetworkGraph(manifest, checked.base, fetchImpl) : null;
+  const keyHygiene = checkKeyHygiene(manifest, manifestText, checked.origin);
   const hasBridge = Boolean(manifest.actions?.bridge);
   const byok = Boolean(manifest.llm_router?.byok_router);
   const brand = manifest.brand || net.name || new URL(checked.base).host;
@@ -190,6 +254,10 @@ export async function inspectPassport(src, options = {}) {
     tier = "origin-mismatch";
     label = "Origin Mismatch";
     tone = "bad";
+  } else if (!keyHygiene.ok && keyHygiene.issues.some((i) => /exposes|own origin/.test(i))) {
+    tier = "unsafe-key";
+    label = "BYOK Key Risk";
+    tone = "bad";
   } else if (attestation.ok && peerPolicy === "closed" && (checked.https || LOOPBACK.has(new URL(checked.base).hostname))) {
     tier = "attested";
     label = "Attested";
@@ -201,7 +269,7 @@ export async function inspectPassport(src, options = {}) {
   }
 
   return {
-    ok: tier !== "tampered" && tier !== "origin-mismatch",
+    ok: tier !== "tampered" && tier !== "origin-mismatch" && tier !== "unsafe-key",
     base: checked.base,
     origin: checked.origin,
     brand,
@@ -210,6 +278,8 @@ export async function inspectPassport(src, options = {}) {
     peerPolicy,
     allowedPeers: allowed.length,
     peerReachability: await peerProbe,
+    networkGraph: await networkProbe,
+    keyHygiene,
     hasBridge,
     byok,
     https: checked.https,
@@ -241,6 +311,12 @@ const STYLE = `
 .foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: 11px; color: #4b5563; }
 .foot a { color: #047857; font-weight: 600; text-decoration: none; white-space: nowrap; }
 .foot a:hover { text-decoration: underline; }
+.more { margin-top: 8px; border-top: 1px dashed #e5e7eb; padding-top: 6px; font-size: 11px; color: #374151; }
+.more summary { cursor: pointer; font-weight: 600; color: #1d4ed8; list-style: none; }
+.more summary::-webkit-details-marker { display: none; }
+.more dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 6px 0 0; }
+.more dt { color: #6b7280; font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; }
+.more dd { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; overflow-wrap: anywhere; }
 .err { color: #991b1b; margin: 4px 0 0; font-size: 12px; }
 `;
 
@@ -261,7 +337,7 @@ function el(tag, attrs = {}, ...kids) {
 if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined") {
   class BeaconGridPassportElement extends HTMLElement {
     static get observedAttributes() {
-      return ["src", "home", "verify-peers"];
+      return ["src", "home", "verify-peers", "verify-network"];
     }
 
     constructor() {
@@ -313,6 +389,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
     async refresh() {
       const ticket = ++this._ticket;
       const verifyPeers = this.hasAttribute("verify-peers");
+      const verifyNetwork = this.hasAttribute("verify-network");
       if (this._data) {
         const data = this._data;
         this._render(data);
@@ -328,7 +405,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
         return;
       }
       this._renderLoading(`Verifying ${src}…`);
-      const data = await inspectPassport(src, { verifyPeers });
+      const data = await inspectPassport(src, { verifyPeers, verifyNetwork });
       if (ticket !== this._ticket) return;
       this._render(data);
     }
@@ -379,6 +456,17 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
       mark.setAttribute("aria-hidden", "true");
       mark.innerHTML = '<rect x="1" y="1" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M1 8.3h22M1 15.7h22M8.3 1v22M15.7 1v22" stroke="currentColor" stroke-width="0.75"/><rect x="8.3" y="8.3" width="7.4" height="7.4" fill="#047857"/>';
 
+      const detailRows = [];
+      if (d.keyHygiene) detailRows.push(["BYOK Hygiene", d.keyHygiene.ok ? `Clean · ${d.keyHygiene.byokOrigin || "direct"}` : d.keyHygiene.issues[0]]);
+      if (d.networkGraph) detailRows.push(["Network Graph", d.networkGraph.ok ? `${d.networkGraph.agentCount} agents · ${d.networkGraph.modelName}` : "Integrity issue"]);
+      if (d.frontAgent) detailRows.push(["Front Agent", d.frontAgent]);
+      if (d.attestation?.fingerprint) detailRows.push(["Key Fingerprint", `${d.attestation.fingerprint.slice(0, 24)}…`]);
+      const details = detailRows.length
+        ? el("details", { class: "more" },
+          el("summary", {}, "Inspect trust details ▾"),
+          el("dl", {}, ...detailRows.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])))
+        : null;
+
       const card = el("div", { class: `card tone-${d.tone || "wait"}`, role: "region", "aria-label": `BeaconGrid Trust Passport for ${d.brand || target}` },
         el("div", { class: "head" },
           el("div", { class: "brand-wrap" }, mark, el("span", { class: "title" }, d.brand || target)),
@@ -390,8 +478,9 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
             el("div", {}, el("span", { class: "k" }, "Peer Mesh"), el("span", { class: "v mesh-pill" }, mesh)),
             kv("Action Bridge", d.hasBridge ? "Declared" : "None"))
           : el("p", { class: "err" }, d.reason || "Could not verify site."),
+        details,
         el("div", { class: "foot" },
-          el("span", {}, "Verified client-side via Web Crypto"),
+          el("span", {}, `Verified client-side · v${COMPONENT_VERSION}`),
           target ? el("a", { href: this._probeHref(target), target: "_blank", rel: "noopener noreferrer" }, "Full Trust Passport →") : null),
       );
       this.shadowRoot.replaceChildren(el("style", {}, STYLE), card);

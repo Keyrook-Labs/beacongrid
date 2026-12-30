@@ -13,7 +13,7 @@ import { createWireTrace, frameText, traceSummary, tracedClient } from "./wire-t
 import { SUITE_FILENAME, SUITE_ID, SUITE_STATUS, runSuite, suiteMarkdown, suiteReport, suiteSummary, suiteTargets } from "./suite.js";
 import { CATEGORIES as DIRECTIVES, revealSegments, scanPeer } from "./injection-guard.js";
 import { simulateInjection } from "./injection-drill.js";
-import { formatMeshSummary, probePartnerMesh } from "./partner-mesh.js";
+import { formatMeshMarkdown, formatMeshSummary, probePartnerMesh, renderMeshTopologySvg } from "./partner-mesh.js";
 
 export { scoreTone };
 
@@ -1088,6 +1088,16 @@ export class BeaconUI {
     const status = { reachable: "Reachable", "cors-blocked": "CORS-blocked", unreachable: "Unreachable" };
     const tone = { reachable: "ok", "cors-blocked": "tier-cors-blocked", unreachable: "bad" };
     const reciprocity = { mutual: "Mutual", provider: "Provider (closed)", "one-way": "One-way", unknown: "Unknown" };
+    const svgText = renderMeshTopologySvg(mesh);
+    const mdText = formatMeshMarkdown(mesh);
+    const feedback = h("span", { class: "small muted", role: "status", style: "margin-left:auto" });
+    let svgEl = null;
+    try {
+      const parsed = new DOMParser().parseFromString(svgText, "image/svg+xml");
+      if (parsed.documentElement && parsed.documentElement.tagName.toLowerCase() === "svg") {
+        svgEl = document.importNode(parsed.documentElement, true);
+      }
+    } catch {}
     const rows = mesh.edges.map((edge) => h("tr", {},
       h("th", { scope: "row", class: "mono", title: edge.toUrl }, edge.toOrigin,
         edge.manifestName ? h("span", { class: "mesh-peer-name" }, edge.manifestName) : null),
@@ -1097,8 +1107,21 @@ export class BeaconUI {
       h("td", { class: edge.attested ? "ok-text" : "muted", title: edge.attested ? "Publisher signature, origin and manifest digest verified." : "No verified publisher attestation for the manifest." }, edge.attested ? "Verified" : "—"),
     ));
     return h("section", { "aria-labelledby": "mesh-title" },
-      h("div", { class: "mesh-head" }, h("h3", { id: "mesh-title" }, "Directed Partner Mesh Matrix"),
-        h("span", { class: "mono small muted" }, formatMeshSummary(mesh))),
+      h("div", { class: "mesh-head" },
+        h("div", { class: "mesh-head-title" },
+          h("h3", { id: "mesh-title" }, "Directed Partner Mesh Matrix"),
+          h("span", { class: "mono small muted" }, formatMeshSummary(mesh))),
+        h("div", { class: "mesh-actions" },
+          h("button", { type: "button", class: "secondary small", id: "copy-mesh-md", on: { click: async () => {
+            const ok = await BeaconUI.copyText(mdText);
+            feedback.textContent = ok ? "Copied Mesh Markdown." : "Copy blocked — download instead.";
+          } } }, "Copy Mesh (.md)"),
+          h("button", { type: "button", class: "secondary small", id: "download-mesh-svg", on: { click: () => {
+            BeaconUI.download("beacongrid-partner-mesh.svg", svgText, "image/svg+xml");
+            feedback.textContent = "Downloaded Topology SVG.";
+          } } }, "Export SVG")),
+        feedback),
+      svgEl ? h("div", { class: "mesh-topology", id: "mesh-topology-svg" }, svgEl) : null,
       h("table", { class: "mesh-table", "aria-labelledby": "mesh-title" },
         h("thead", {}, h("tr", {}, ["Target Origin", "Status", "Peer Policy", "Reciprocity", "Attestation"].map((name) => h("th", { scope: "col" }, name)))),
         h("tbody", {}, rows.length ? rows : h("tr", {}, h("td", { colspan: 5, class: "muted" }, "This passport declares no other partner origins.")))),

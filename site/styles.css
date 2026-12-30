@@ -417,7 +417,11 @@ legend .muted { font-weight: 400; }
 .mesh-integrity .badge { padding-inline: 6px; }
 .mesh-slot { min-width: 0; margin-bottom: 7px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .mesh-slot > p { margin: 0; padding: 8px 10px; }
-.mesh-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 3px 10px; padding: 8px 10px; background: var(--sunk); }
+.mesh-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; padding: 8px 10px; background: var(--sunk); }
+.mesh-head-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.mesh-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.mesh-topology { padding: 8px 10px; border-top: 1px solid var(--line-2); background: var(--card); }
+.mesh-topology svg { display: block; width: 100%; height: auto; }
 .mesh-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 11px; }
 .mesh-table :is(th, td) { padding: 6px; border-top: 1px solid var(--line-2); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
 .mesh-table :is(th, td):first-child { padding-left: 10px; }

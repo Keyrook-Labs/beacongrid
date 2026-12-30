@@ -6,7 +6,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { generateSigningKeys, signManifestAttestation } from "../packages/agentify-dom/agentify-dom.js";
-import { COMPONENT_VERSION, inspectPassport, validateSrc } from "../packages/beacongrid-passport/beacongrid-passport.js";
+import { COMPONENT_VERSION, checkKeyHygiene, inspectPassport, validateSrc } from "../packages/beacongrid-passport/beacongrid-passport.js";
 import { embedSnippet } from "../site/passport-share.js";
 import { ROOT } from "./helpers.mjs";
 
@@ -31,7 +31,7 @@ test("packages/beacongrid-passport/beacongrid-passport.js matches site/lib/beaco
   const pkg = await readFile(path.join(ROOT, "packages/beacongrid-passport/beacongrid-passport.js"));
   const vendored = await readFile(path.join(ROOT, "site/lib/beacongrid-passport.js"));
   assert.ok(pkg.equals(vendored), "site/lib/beacongrid-passport.js must match packages/beacongrid-passport/beacongrid-passport.js");
-  assert.equal(COMPONENT_VERSION, "1.1.0");
+  assert.equal(COMPONENT_VERSION, "1.2.0");
 });
 
 test("validateSrc accepts https:// and loopback http://, and refuses unsafe schemes and credentials", () => {
@@ -141,4 +141,42 @@ test("embedSnippet produces a safe two-line HTML snippet escaping quotes and ang
   const hostile = embedSnippet({ base: 'https://a.example/" onmouseover="alert(1)' });
   assert.doesNotMatch(hostile, /" onmouseover=/);
   assert.ok(hostile.includes("&quot;"));
+});
+
+test("v1.2.0 checkKeyHygiene flags leaked provider keys, mock routers, and same-origin BYOK proxies", async () => {
+  const origin = "https://atlas.example";
+  const clean = checkKeyHygiene(JSON.parse(MANIFEST_JSON), MANIFEST_JSON, origin);
+  assert.equal(clean.ok, true);
+  assert.equal(clean.byokOrigin, "https://api.otari.ai");
+
+  const leaked = MANIFEST_JSON.replace("Atlas Customs Desk", "sk-proj-1234567890abcdefghijklmnopqrstuvwxyz");
+  const leakedRes = await inspectPassport(`${origin}/`, { fetch: mockFetch({ "agent-manifest.json": leaked }) });
+  assert.equal(leakedRes.ok, false);
+  assert.equal(leakedRes.tier, "unsafe-key");
+  assert.equal(leakedRes.keyHygiene.ok, false);
+
+  const proxyManifest = JSON.stringify({
+    ...JSON.parse(MANIFEST_JSON),
+    llm_router: { base_url: "https://atlas.example/api/llm", byok_router: "https://atlas.example/api/llm", mock: false },
+  });
+  const proxyRes = await inspectPassport(`${origin}/`, { fetch: mockFetch({ "agent-manifest.json": proxyManifest }) });
+  assert.equal(proxyRes.ok, false);
+  assert.equal(proxyRes.tier, "unsafe-key");
+  assert.match(proxyRes.keyHygiene.issues[0], /own origin/);
+
+  const netDoc = JSON.stringify({
+    llm_config: { model_name: "gpt-4o-mini" },
+    tools: [{ name: "atlas_desk" }, { name: "helper_agent" }],
+  });
+  const withNet = await inspectPassport(`${origin}/`, {
+    verifyNetwork: true,
+    fetch: mockFetch({ "agent-manifest.json": MANIFEST_JSON, "atlas.network.json": netDoc }),
+  });
+  assert.deepEqual(withNet.networkGraph, {
+    ok: true,
+    agentCount: 2,
+    frontManValid: true,
+    duplicateAgents: [],
+    modelName: "gpt-4o-mini",
+  });
 });

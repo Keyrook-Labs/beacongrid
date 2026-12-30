@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { generateSigningKeys, signManifestAttestation } from "../site/lib/agentify-dom.js";
-import { formatMeshSummary, inspectNetworkIntegrity, probePartnerMesh } from "../site/partner-mesh.js";
+import { formatMeshMarkdown, formatMeshSummary, inspectNetworkIntegrity, probePartnerMesh, renderMeshTopologySvg } from "../site/partner-mesh.js";
 import { probeSite } from "../site/verifier.js";
 import { BEACONGRID, FIELDCRAFT, fakeFetch, fieldcraftBridge } from "./helpers.mjs";
 
@@ -159,4 +159,33 @@ test("mesh combines mutual peers and closed read-only providers into a verified 
   assert.equal(mesh.providerCount, 1);
   assert.equal(mesh.verdict, "verified");
   assert.equal(formatMeshSummary(mesh), "2/2 reachable · 1 mutual · 1 provider");
+});
+
+test("renderMeshTopologySvg and formatMeshMarkdown render escaped directed SVG and Markdown", () => {
+  const mesh = {
+    origin: "https://keyrook-labs.github.io",
+    peerPolicy: "closed",
+    totalPeers: 2,
+    reachableCount: 2,
+    mutualCount: 1,
+    providerCount: 1,
+    verdict: "verified",
+    edges: [
+      { toOrigin: "https://fieldcraft-optical.pages.dev", status: "reachable", peerPolicy: "closed", reciprocity: "provider", attested: true, manifestName: "Fieldcraft <script>alert(1)</script>" },
+      { toOrigin: "https://peer.example", status: "reachable", peerPolicy: "closed", reciprocity: "mutual", attested: false, manifestName: "Peer Mutual" },
+    ],
+  };
+  const svg = renderMeshTopologySvg(mesh);
+  assert.ok(svg.startsWith("<svg "));
+  assert.ok(svg.includes("PROBED ORIGIN · CLOSED"));
+  assert.ok(svg.includes("PROVIDER →"));
+  assert.ok(svg.includes("MUTUAL ↔"));
+  assert.ok(svg.includes("ECDSA P-256 ✓"));
+  assert.ok(!svg.includes("<script>"), "XML escaping must prevent script injection");
+  assert.ok(svg.includes("&lt;script&gt;"));
+
+  const md = formatMeshMarkdown(mesh);
+  assert.match(md, /# BeaconGrid Directed Partner Mesh/);
+  assert.match(md, /fieldcraft-optical\.pages\.dev \| reachable \| closed \| provider \| Verified \(ECDSA P-256\)/);
+  assert.match(md, /peer\.example \| reachable \| closed \| mutual \| —/);
 });

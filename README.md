@@ -23,6 +23,13 @@ Below BeaconGrid's tabs, a four-step **trust workflow** ribbon (select peer → 
 probe → test-call bridge → pin signed receipt) shows where the focused peer stands and jumps to
 each step. It steps aside while two peers are compared.
 
+## What's new in v2.8.0
+
+- **Directed Partner Mesh Topology SVG & 1-Click Exports.** Clicking **Verify Partner Mesh** now renders a crisp zero-dependency inline SVG federation graph (`renderMeshTopologySvg()` in `site/partner-mesh.js`) showing the probed origin, color-coded directed trust edges (`MUTUAL ↔`, least-privilege `PROVIDER →`, `ONE-WAY →`, `CORS BLOCK`, `UNREACHABLE`), and ECDSA P-256 attestation indicators, with 1-click **Copy Mesh (.md)** and **Export SVG** (`beacongrid-partner-mesh.svg`).
+- **`<beacongrid-passport>` v1.2.0 (`packages/beacongrid-passport/`).** Adds live **BYOK Key Hygiene** verification (`checkKeyHygiene()`: catches hardcoded LLM API keys, `mock: true` routers, and same-origin BYOK key proxies that violate OAW client-direct key safety), optional `verify-network` graph checks (front man, unique agents, `llm_config.model_name`), and an interactive **Inspect trust details ▾** expandable drawer inside the Shadow DOM card.
+
+![BeaconGrid v2.8.0 Verifier showing the inline Partner Mesh Topology SVG (least-privilege Provider edge with ECDSA P-256 attestation), Copy Mesh (.md), Export SVG, and <beacongrid-passport> v1.2.0](docs_dev/screenshot-mesh-topology-v28.png)
+
 ## What's new in v2.7.0
 
 - **438-Site Ecosystem Security Observatory & Exportable Census.** The Directory health strip now exposes a live clickable **Closed policy** filter (`peer_policy.mode: "closed"`, synced with the sidebar toggle) and a 1-click **Export Census (.md)** report summarizing CORS reachability, bridge adoption, read-only service providers, `peer_policy` hygiene, top 10 declared actions, and category distribution across all 438 official sites with zero external requests.
