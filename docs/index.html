@@ -107,7 +107,11 @@
           <button type="button" class="secondary" id="compare-close">Close</button>
         </form>
         <div class="report" id="report">
-          <p class="empty muted">Paste any Open Agentic Website address. BeaconGrid reads its public agent files from your browser, asks its action bridge what it shares with this origin, verifies any publisher signature, and scores a Trust Passport. Nothing is sent anywhere else.</p>
+          <div class="empty-hero">
+            <svg class="empty-hero-mark" viewBox="0 0 48 48" width="44" height="44" aria-hidden="true"><rect x="3" y="3" width="42" height="42" rx="9" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1.5"/><path d="M16 24.5l5.5 5.5 11-12" fill="none" stroke="#047857" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <p class="empty-hero-title">Live Client-Direct Trust Prober</p>
+            <p class="muted small">Paste any URL or pick a preset above. Probed directly from your browser · 11 checks · ECDSA P-256 · Action Bridge · 0 data sent to third parties.</p>
+          </div>
         </div>
         <div class="report" id="compare-report" aria-live="polite" hidden></div>
         <div class="report" id="suite-report" hidden></div>
@@ -118,7 +122,7 @@
         <div class="ledger-head">
           <div>
             <h2>Trusted peers ledger</h2>
-            <p class="muted">Each pin is an ECDSA P-256 receipt signed by a key that lives only in this browser, binding a site to its manifest SHA-256 and publisher key. Every later probe is checked against both (trust on first use). Receipts chain by digest; a revocation is a new receipt.</p>
+            <p class="muted">ECDSA P-256 hash-chained TOFU receipts signed in-browser · binds manifest SHA-256 &amp; publisher key.</p>
           </div>
           <dl class="kv compact" id="ledger-key">
             <dt>Latest receipt key</dt><dd id="ledger-fingerprint" class="mono">—</dd>
@@ -151,7 +155,7 @@
           <div class="pg-intro">
             <div>
               <h2>agentify-dom playground</h2>
-              <p class="muted">Mark up any form with <code>data-oaw-*</code> attributes. The widget and the action runner use the real library; the files are what <code>build_network.mjs</code> needs.</p>
+              <p class="muted">Mark up forms with <code>data-oaw-*</code> · live widget, JSON Schema runner &amp; ready-to-deploy <code>build_network.mjs</code> bundle.</p>
             </div>
             <span class="lib-pill mono" id="pg-lib" title="packages/agentify-dom/agentify-dom.js, as served to this page">agentify-dom</span>
           </div>
@@ -230,9 +234,8 @@
       <section id="panel-agent" class="panel-page agent-page" role="tabpanel" aria-labelledby="tab-agent" hidden>
         <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
           <h2 id="assistant-heading">Ask the Discovery agent</h2>
-          <p>It searches the directory, probes and explains a site's Trust Passport, pins sites after you confirm, and can ask the Fieldcraft Optical peer for a quote after you agree on a card.</p>
-          <p class="assistant-note">Your messages and this page's data go to the LLM provider you choose in the settings below (Otari, OpenRouter, OpenAI, Anthropic or another). Your key stays in this browser. You confirm anything that cannot be undone before it happens.</p>
-          <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
+          <p class="assistant-note">Client-direct BYOK (Otari · OpenRouter · OpenAI · Anthropic). Searches directory, probes passports, confirms pins &amp; Fieldcraft quotes locally.</p>
+          <p id="assistant-status" role="status">Connecting the assistant… You can use the registry tabs directly at any time.</p>
           <div id="agent-app">
             <div data-ns-slot="header"></div>
             <div class="assistant-panels">
@@ -244,7 +247,7 @@
         </section>
         <aside class="walkthrough" aria-labelledby="walk-heading">
           <h2 id="walk-heading">Guided walkthrough</h2>
-          <p class="walk-label">Deterministic local walkthrough. No AI model is called: each step runs the same site action the agent would call, with the arguments shown, and prints its real result.</p>
+          <p class="walk-label">0-key deterministic sandbox · executes real site actions locally with live wire output.</p>
           <ol id="walk-steps" class="walk-steps"></ol>
           <pre class="code walk-out" id="walk-out" tabindex="0" aria-live="polite"></pre>
           <div class="wire-slot" id="walk-wire"></div>

@@ -116,9 +116,53 @@ function scoreBlock(passport, large = false) {
   );
 }
 
+/** Deterministic architectural SVG monogram avatar for directory entries. */
+const CAT_PALETTE = [
+  ["#ecfdf5", "#047857", "#a7f3d0"],
+  ["#eff6ff", "#1d4ed8", "#bfdbfe"],
+  ["#fffbeb", "#b45309", "#fde68a"],
+  ["#f1f5f9", "#334155", "#cbd5e1"],
+  ["#f0fdfa", "#0f766e", "#99f6e4"],
+  ["#fef2f2", "#b91c1c", "#fecaca"],
+  ["#eef2ff", "#4338ca", "#c7d2fe"],
+];
+function siteMonogram(entry, size = 28) {
+  const key = String(entry.category || entry.name || "site");
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  const [bg, fg, bd] = CAT_PALETTE[hash % CAT_PALETTE.length];
+  const words = String(entry.name || "?").replace(/[^A-Za-z0-9\s-]/g, "").trim().split(/[\s-]+/).filter(Boolean);
+  const letters = (words.length >= 2 ? words[0][0] + words[1][0] : (words[0] || "?").slice(0, 2)).toUpperCase();
+  const hasBridge = Boolean(entry.snapshot?.bridgeShares);
+  const badgeSvg = svg("svg", { class: "site-mono", viewBox: "0 0 28 28", width: size, height: size, "aria-hidden": "true" },
+    svg("rect", { x: 0.75, y: 0.75, width: 26.5, height: 26.5, rx: 7, fill: bg, stroke: bd, "stroke-width": 1.2 }),
+    svg("text", { x: 14, y: 17.5, "text-anchor": "middle", fill: fg, "font-family": "var(--mono)", "font-size": 10.5, "font-weight": 700, "letter-spacing": "0.02em" }, letters));
+  if (hasBridge) {
+    badgeSvg.append(svg("circle", { cx: 23, cy: 5, r: 3.4, fill: "#047857", stroke: "#ffffff", "stroke-width": 1.4 }));
+  }
+  return badgeSvg;
+}
+
+/** Mini radial donut ring for observatory KPI metrics. */
+function miniDonut(ratio, stroke) {
+  const clamped = Math.max(0, Math.min(1, Number(ratio) || 0));
+  const r = 9;
+  const c = 2 * Math.PI * r;
+  return svg("svg", { class: "kpi-donut", viewBox: "0 0 24 24", width: 22, height: 22, "aria-hidden": "true" },
+    svg("circle", { cx: 12, cy: 12, r, fill: "none", stroke: "#e3e7ed", "stroke-width": 3 }),
+    svg("circle", { cx: 12, cy: 12, r, fill: "none", stroke, "stroke-width": 3, "stroke-linecap": "round", "stroke-dasharray": `${(c * clamped).toFixed(1)} ${c.toFixed(1)}`, transform: "rotate(-90 12 12)" }));
+}
+
+/** Compact visual 11-segment check posture bar for the inspector card. */
+function checkStrip(passport) {
+  return h("div", { class: "check-strip", role: "img", "aria-label": `${passport.checks.filter((c) => c.status === "pass").length} of ${passport.checks.length} checks passed` },
+    passport.checks.map((c) => h("span", { class: `check-seg ${c.status}`, title: `${CARD_LABEL[c.id] || c.label}: ${c.points}/${c.weight} (${c.status})` })),
+  );
+}
+
 /** The passport's checks as a checklist: mark, label, optional detail, points. */
 function checkList(passport, withDetail = true) {
-  return h("ul", { class: `checklist ${withDetail ? "full" : ""}` }, passport.checks.map((c) => h("li", { class: `check ${c.status}`, title: withDetail ? null : `${c.label}: ${c.detail}` },
+  return h("ul", { class: `checklist ${withDetail ? "full" : "compact-grid"}` }, passport.checks.map((c) => h("li", { class: `check ${c.status}`, title: withDetail ? null : `${c.label}: ${c.detail}` },
     h("span", { class: `mark-dot ${c.status}`, title: c.status, "aria-label": c.status }, MARK[c.status] || "?"),
     h("span", { class: "check-text" }, h("span", { class: "check-label" }, withDetail ? c.label : CARD_LABEL[c.id] || c.label), withDetail ? h("span", { class: "check-detail" }, c.detail) : null),
     h("span", { class: "check-pts mono" }, `${c.points}/${c.weight}`),
@@ -351,7 +395,9 @@ export class BeaconUI {
     const census = ecosystemCensus(entries);
     const closedTotal = entries.filter((e) => e.snapshot?.peerPolicy === "closed").length;
     const pct = (n) => `${((n / total) * 100).toFixed(1)}%`;
-    const stat = (n, label, tone, title) => h("div", { class: `kpi ${tone}`, title }, h("span", { class: "kpi-n mono" }, String(n)), h("span", { class: "kpi-label" }, label));
+    const stat = (n, label, tone, title, ratio = null, color = null) => h("div", { class: `kpi ${tone}`, title },
+      ratio !== null ? miniDonut(ratio, color) : null,
+      h("span", { class: "kpi-stack" }, h("span", { class: "kpi-n mono" }, String(n)), h("span", { class: "kpi-label" }, label)));
     const top = topDeclaredActions(entries);
     const exportCensus = () => {
       const date = (DIRECTORY_META.snapshotAt || "").slice(0, 10) || "snapshot";
@@ -359,8 +405,8 @@ export class BeaconUI {
     };
     $("#dir-health").replaceChildren(
       h("div", { class: "kpis" },
-        stat(reachable, "CORS-reachable", "tone-reach"),
-        stat(summary.callableByPeers, "Bridge declared", "tone-good", `${BRIDGE_DECLARED}.`),
+        stat(reachable, "Reachable", "tone-reach", `${pct(reachable)} CORS-reachable`, reachable / total, "#1d4ed8"),
+        stat(summary.callableByPeers, "Bridge", "tone-good", `${BRIDGE_DECLARED}.`, summary.callableByPeers / total, "#047857"),
         h("button", {
           type: "button",
           class: "kpi kpi-btn tone-policy",
@@ -368,8 +414,8 @@ export class BeaconUI {
           "aria-pressed": "false",
           title: `${closedTotal} indexed sites (${census.policies.closed} of ${census.tiers.reachable} official reachable) declare peer_policy.mode: "closed". Click to filter.`,
           on: { click: () => BeaconUI.setHealthFilter({ closedPolicy: true }) },
-        }, h("span", { class: "kpi-n mono" }, String(closedTotal)), h("span", { class: "kpi-label" }, "Closed policy")),
-        stat(bad, "Blocked or invalid", "tone-bad"),
+        }, miniDonut(closedTotal / total, "#111827"), h("span", { class: "kpi-stack" }, h("span", { class: "kpi-n mono" }, String(closedTotal)), h("span", { class: "kpi-label" }, "Closed policy"))),
+        stat(bad, "Blocked", "tone-bad", `${bad} blocked or invalid manifests`),
       ),
       h("div", { class: "bar-row" },
         h("div", { class: "seg-bar", role: "img", "aria-label": segments.map((s) => `${s.n} ${s.label}`).join(", ") },
@@ -482,7 +528,11 @@ export class BeaconUI {
       const tools = e.snapshot?.agentTools?.length || 0;
       const row = h("tr", { class: `row ${e.id === BeaconUI.selectedId ? "selected" : ""}`, tabindex: "0", "data-id": e.id, "aria-selected": String(e.id === BeaconUI.selectedId),
         on: { click: () => BeaconUI.select(e.id), keydown: (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); BeaconUI.select(e.id); } } } },
-        h("td", {}, h("span", { class: "site-name" }, e.name, e.local ? h("span", { class: "local-tag mono" }, "this repo") : e.featured ? h("span", { class: "local-tag mono", title: "A Keyrook Labs peer, not on the official list" }, "featured") : null), h("span", { class: "site-host mono" }, hostOf(e.base))),
+        h("td", {}, h("div", { class: "site-cell" },
+          siteMonogram(e, 28),
+          h("div", { class: "site-meta" },
+            h("span", { class: "site-name" }, e.name, e.local ? h("span", { class: "local-tag mono" }, "this repo") : e.featured ? h("span", { class: "local-tag mono", title: "A Keyrook Labs peer, not on the official list" }, "featured") : null),
+            h("span", { class: "site-host mono" }, hostOf(e.base))))),
         h("td", { class: "cat" }, e.category),
         h("td", {}, badge(`snap-${tier}`, TIER_LABEL[tier])),
         h("td", { class: "num mono", title: e.snapshot?.bridgeShares ? "Bridge declared" : null }, tools ? `${tools}${e.snapshot.bridgeShares ? " ⇄" : ""}` : "—"),
@@ -525,13 +575,14 @@ export class BeaconUI {
     if (entry.team) facts.push(["Team", entry.team]);
     panel.replaceChildren(
       h("div", { class: "insp-head" },
-        h("div", { class: "insp-title" },
-          h("h2", {}, entry.name),
-          h("a", { class: "mono site-link", href: entry.url, target: "_blank", rel: "noopener noreferrer" }, hostOf(entry.url)),
-        ),
+        h("div", { class: "insp-head-left" },
+          siteMonogram(entry, 34),
+          h("div", { class: "insp-title" },
+            h("h2", {}, entry.name),
+            h("a", { class: "mono site-link", href: entry.url, target: "_blank", rel: "noopener noreferrer" }, hostOf(entry.url)))),
         badge(`snap-${tier}`, TIER_LABEL[tier]),
       ),
-      h("p", { class: "insp-desc" }, entry.description),
+      h("p", { class: "insp-desc", title: entry.description }, entry.description),
       h("div", { id: "insp-passport", class: `passport-card tone-${scoreTone(passport)}` }, BeaconUI.passportCard(entry, passport)),
       view.declaredActions.length ? h("div", { class: "chips" }, h("span", { class: "chips-label" }, view.callableByPeers ? "Declared actions · bridge declared" : "Declared actions"), ...view.declaredActions.map((a) => h("code", { class: "chip" }, a))) : null,
       h("dl", { class: "kv compact" }, facts.map(([k, v, cls]) => [h("dt", {}, k), h("dd", { class: cls || "", title: k.includes("SHA") ? snap.manifestSha256 || "" : v }, v)])),
@@ -551,7 +602,7 @@ export class BeaconUI {
     const target = BeaconUI.benchTarget(p);
     const pinBox = h("div", { class: "pin-status" });
     const controls = h("div", { class: "passport-actions" },
-      h("button", { type: "button", id: "insp-probe", on: { click: () => BeaconUI.probeSelected(entry.base) } }, p ? "Probe again" : "Probe live"),
+      h("button", { type: "button", id: "insp-probe", on: { click: () => BeaconUI.probeSelected(entry.base) } }, p ? "Probe" : "Probe live"),
       h("button", { type: "button", class: "secondary", id: "insp-call", disabled: !read, title: read ? `Calls the shared read ${read.name} on ${new URL(bridge.url).origin}, in a hidden frame` : "Probe first: needs an action bridge that shares a read with this origin",
         on: { click: async (event) => {
           const button = event.currentTarget;
@@ -565,30 +616,30 @@ export class BeaconUI {
           callWire.replaceChildren(BeaconUI.wireView(trace, { open: true }));
           button.disabled = false;
           BeaconUI.noteCall(entry.base, read.name, result.ok);
-        } } }, "Test-call bridge"),
-      h("button", { type: "button", class: "secondary", id: "insp-bench", disabled: !target, title: target ? `Times ${RUNS} sequential calls of the shared read ${target.name} over one hidden frame` : "Probe first: needs an action bridge that shares a read with this origin",
-        on: { click: (event) => BeaconUI.benchmarkInto(event.currentTarget, bench, benchWire, p, target) } }, "Benchmark bridge (3×)"),
+        } } }, "Test-call"),
+      h("button", { type: "button", class: "secondary", id: "insp-pin", disabled: !p?.ok, title: p?.ok ? "Sign a receipt binding this site to its manifest SHA-256. You confirm first." : "Probe first",
+        on: { click: () => BeaconUI.pinFlow(entry.base, pinBox) } }, pinned?.payload.kind === "pin" ? "Re-pin" : "Pin key"),
     );
     const auditStatus = h("span", { class: "share-status small", role: "status", "aria-live": "polite" });
-    const auditRow = p ? h("div", { class: "audit-row" }, BeaconUI.auditButtons([p], auditStatus), auditStatus) : null;
-    const pinRow = h("div", { class: "pin-row" },
-      h("button", { type: "button", class: "secondary small", id: "insp-pin", disabled: !p?.ok, title: p?.ok ? "Sign a receipt binding this site to its manifest SHA-256. You confirm first." : "Probe first",
-        on: { click: () => BeaconUI.pinFlow(entry.base, pinBox) } }, "Pin manifest SHA-256"),
-      p?.ok ? pinBox : null,
+    const toolsRow = h("div", { class: "passport-tools" },
+      h("button", { type: "button", class: "secondary small", id: "insp-bench", disabled: !target, title: target ? `Times ${RUNS} sequential calls of the shared read ${target.name} over one hidden frame` : "Probe first: needs an action bridge that shares a read with this origin",
+        on: { click: (event) => BeaconUI.benchmarkInto(event.currentTarget, bench, benchWire, p, target) } }, "Bench 3×"),
+      p ? BeaconUI.auditButtons([p], auditStatus) : null,
+      auditStatus,
     );
     const fieldcraft = localPeerBase(location.href);
     const presets = presetsFor(entry.base, fieldcraft);
     const foot = !p && !presets.length ? null : h("div", { class: "card-foot" },
-      p ? h("button", { type: "button", class: "link full-report", on: { click: () => { BeaconUI.selectTab("verifier"); BeaconUI.runReport(entry.base); } } }, "Open the full report →") : null,
+      p ? h("button", { type: "button", class: "link full-report", on: { click: () => { BeaconUI.selectTab("verifier"); BeaconUI.runReport(entry.base); } } }, "Full report →") : null,
       presets.length ? h("span", { class: "card-compare" }, h("span", { class: "muted" }, "Compare:"),
         presets.map((preset) => h("button", { type: "button", class: "link", "data-compare": preset.id, title: preset.label, "aria-label": preset.label, on: { click: () => BeaconUI.runPreset(preset.id) } }, entry.base === fieldcraft ? preset.name : "Fieldcraft"))) : null,
     );
     if (!p) {
-      if (pinned?.payload.kind === "pin") pinRow.append(h("span", { class: "pin-status ok-text" }, `${pinLine} · probe live to check its publisher key`));
+      if (pinned?.payload.kind === "pin") pinBox.append(h("span", { class: "pin-status ok-text" }, `${pinLine} · probe to verify key`));
       return [
-        h("div", { class: "passport-top" }, gauge(null), h("div", { class: "score-meta" }, h("span", { class: "score-title" }, "Trust passport"), h("span", { class: "muted small" }, "Not probed in this session. Probe live reads its files from your browser and scores 11 checks."))),
+        h("div", { class: "passport-top" }, gauge(null), h("div", { class: "score-meta" }, h("span", { class: "score-title" }, "Trust passport"), h("span", { class: "muted small" }, "Not probed · 11 live checks ready"))),
         controls,
-        pinRow,
+        pinned?.payload.kind === "pin" ? pinBox : null,
         foot,
       ];
     }
@@ -596,16 +647,17 @@ export class BeaconUI {
     return [
       h("div", { class: "passport-top" },
         scoreBlock(p),
-        p.ok ? h("dl", { class: "pin-mini" }, h("dt", {}, "Manifest SHA-256"), h("dd", { class: "mono", title: p.manifestSha256 }, short(p.manifestSha256, 12)), h("dt", {}, "Probed"), h("dd", { class: "mono" }, `${p.probedAt.slice(11, 19)} UTC`)) : null,
+        p.ok ? h("dl", { class: "pin-mini" }, h("dt", {}, "SHA-256"), h("dd", { class: "mono", title: p.manifestSha256 }, short(p.manifestSha256, 10)), h("dt", {}, "Probed"), h("dd", { class: "mono" }, `${p.probedAt.slice(11, 19)} UTC`)) : null,
       ),
       BeaconUI.tofuSlot(p),
       controls,
-      pinRow,
-      auditRow,
+      toolsRow,
+      pinBox,
       out,
       callWire,
       bench,
       benchWire,
+      p.ok ? checkStrip(p) : null,
       p.ok ? checkList(p, false) : h("p", { class: "diag" }, p.reason),
       p.ok && p.blockers.length ? h("p", { class: "diag" }, p.blockers.join(" ")) : null,
       foot,
@@ -639,7 +691,7 @@ export class BeaconUI {
     slot.replaceChildren(BeaconUI.benchReadout(result, sharedScale([result])));
     wireSlot.replaceChildren(BeaconUI.wireView(trace, { open: true }));
     button.disabled = false;
-    button.textContent = "Benchmark bridge (3×)";
+    button.textContent = button.id === "insp-bench" ? "Bench 3×" : "Benchmark bridge (3×)";
   }
 
   /** min / median / max round trip, the scale, the answer size and the schema parity. */
@@ -708,20 +760,28 @@ export class BeaconUI {
   static continuityView(slot, passport, c, attested) {
     const unpinned = c.status === "unpinned";
     const drill = attested && !c.blocks
-      ? h("button", { type: "button", class: "small drill-start", "data-drill": "key", title: "Signs these same files with a freshly generated ECDSA P-256 key, in this tab only, and checks that copy against your ledger", on: { click: (event) => BeaconUI.runDrill(event.currentTarget, slot, passport) } }, "Simulate Key-Swap Attack")
+      ? h("button", { type: "button", class: "secondary small drill-start", "data-drill": "key", title: "Signs these same files with a freshly generated ECDSA P-256 key, in this tab only, and checks that copy against your ledger", on: { click: (event) => BeaconUI.runDrill(event.currentTarget, slot, passport) } }, "Key-Swap Drill")
+      : null;
+    const scan = passport.ok ? scanPeer(passport) : null;
+    const badFw = scan && (scan.directives.length > 0 || scan.invisibleCharacters > 0);
+    const fwPill = scan
+      ? h("span", { class: `tofu-pill ${badFw ? "bad" : "ok"}`, title: badFw ? `${scan.directives.length} hostile directives / ${scan.invisibleCharacters} invisible chars stripped` : `No hostile directives or hidden chars in ${scan.strings} public strings` },
+        badFw ? `Firewall · ${scan.directives.length + scan.invisibleCharacters} cut` : `Firewall clean · ${scan.strings} strings`)
       : null;
     return h("section", { class: `tofu tone-${c.tone}`, "data-continuity": c.status },
-      h("p", { class: "tofu-title" }, unpinned ? "Not pinned · no key to compare yet" : c.label),
-      h("p", { class: "tofu-detail" }, unpinned ? "Pin it, and every later probe checks the publisher key and manifest against your ledger." : c.detail),
+      h("div", { class: "tofu-pills" },
+        h("span", { class: `tofu-pill key-${c.tone}`, title: unpinned ? "Pin it so later probes verify its publisher key and manifest against your ledger." : c.detail }, unpinned ? "TOFU · Unpinned" : c.label),
+        fwPill,
+      ),
+      !unpinned && c.detail ? h("p", { class: "tofu-detail" }, c.detail) : null,
       c.blocks ? BeaconUI.keyPair(`Pinned key · receipt #${c.seq}`, c.pinnedKey, "Live key", c.liveKey) : null,
       h("div", { class: "tofu-actions" }, drill, passport.ok ? BeaconUI.injectionButton(slot, passport) : null),
-      passport.ok ? BeaconUI.firewallLine(passport) : null,
     );
   }
 
   // ---- Prompt-injection firewall ----
   static injectionButton(slot, passport) {
-    return h("button", { type: "button", class: "small drill-start", "data-drill": "injection", title: "Feeds a poisoned copy of this peer through BeaconGrid's firewall and agent gate, in this tab only", on: { click: (event) => BeaconUI.runInjection(event.currentTarget, slot, passport) } }, "Simulate Prompt-Injection Peer");
+    return h("button", { type: "button", class: "secondary small drill-start", "data-drill": "injection", title: "Feeds a poisoned copy of this peer through BeaconGrid's firewall and agent gate, in this tab only", on: { click: (event) => BeaconUI.runInjection(event.currentTarget, slot, passport) } }, "Injection Drill");
   }
 
   /** What the firewall found in the peer's own words, on this probe. */
