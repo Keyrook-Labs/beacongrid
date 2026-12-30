@@ -149,7 +149,10 @@ legend .muted { font-weight: 400; }
 .options { display: grid; gap: 1px; }
 .option { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; font-size: 12.5px; padding: 1px 6px; border-radius: 6px; }
 .option:hover { background: var(--card); }
-.option-button { display: flex; justify-content: space-between; gap: 8px; width: 100%; text-align: left; font: 12.5px var(--sans); color: var(--ink-2); background: none; border: 1px solid transparent; border-radius: 6px; padding: 2px 8px; box-shadow: none; }
+.option-button { position: relative; overflow: hidden; display: flex; justify-content: space-between; gap: 8px; width: 100%; text-align: left; font: 12.5px var(--sans); color: var(--ink-2); background: none; border: 1px solid transparent; border-radius: 6px; padding: 2px 8px; box-shadow: none; }
+.option-button .cat-bar { position: absolute; left: 0; top: 1px; bottom: 1px; border-radius: 5px; background: rgba(29, 78, 216, 0.08); pointer-events: none; transition: width 0.2s ease; }
+.option-button.on .cat-bar { background: rgba(4, 120, 87, 0.14); }
+.option-button .cat-label, .option-button .n { position: relative; z-index: 1; }
 .option-button:hover { background: var(--card); color: var(--ink); }
 .option-button.on { background: var(--card); border-color: var(--line-strong); border-top-color: var(--card); color: var(--ink); font-weight: 600; box-shadow: var(--shadow-control); }
 .n { color: var(--muted); font-size: 11px; }

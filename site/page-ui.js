@@ -305,10 +305,12 @@ export class BeaconUI {
   static renderMeta() {
     const summary = BeaconUI.registry.summary();
     const pins = BeaconUI.registry.ledger.activePins().length;
+    const readable = BeaconUI.registry.entries.filter((e) => READABLE_TIERS.includes(snapshotTier(e)));
+    const bridges = readable.filter((e) => e.snapshot?.bridgeShares).length;
     const items = [
       ["Listed", summary.indexed],
-      ["Reachable", summary.tiers.reachable || 0],
-      ["Bridge declared", summary.callableByPeers, `${BRIDGE_DECLARED}.`],
+      ["Reachable", readable.length],
+      ["Bridge declared", bridges, `${BRIDGE_DECLARED}.`],
       ["Snapshot", DIRECTORY_META.snapshotAt.slice(0, 10)],
       ["Ledger", `v${BeaconUI.registry.version}`],
     ];
@@ -392,9 +394,15 @@ export class BeaconUI {
     const cats = $("#dir-categories");
     const all = h("button", { type: "button", class: "option-button on", "data-category": "", on: { click: () => BeaconUI.setCategory("") } }, h("span", {}, "All"), h("span", { class: "n mono" }, String(summary.indexed)));
     cats.append(all);
+    const maxCat = Math.max(1, ...CATEGORIES.map((c) => summary.categories[c] || 0));
     for (const category of CATEGORIES) {
-      if (!summary.categories[category]) continue;
-      cats.append(h("button", { type: "button", class: "option-button", "data-category": category, on: { click: () => BeaconUI.setCategory(category) } }, h("span", {}, category), h("span", { class: "n mono" }, String(summary.categories[category]))));
+      const count = summary.categories[category];
+      if (!count) continue;
+      const pctW = ((count / maxCat) * 100).toFixed(1);
+      cats.append(h("button", { type: "button", class: "option-button has-bar", "data-category": category, on: { click: () => BeaconUI.setCategory(category) } },
+        h("span", { class: "cat-bar", style: `width:${pctW}%`, "aria-hidden": "true" }),
+        h("span", { class: "cat-label" }, category),
+        h("span", { class: "n mono" }, String(count))));
     }
     let timer;
     const typed = () => { clearTimeout(timer); timer = setTimeout(() => {
@@ -438,7 +446,7 @@ export class BeaconUI {
       ...issues,
     ];
     const total = entries.length || 1;
-    const reachable = summary.tiers.reachable || 0;
+    const reachable = readable.length;
     const auditable = readable.filter((e) => !e.local && e.snapshot?.bridgeShares).length;
     const issueCount = issues.reduce((sum, issue) => sum + issue.n, 0);
     const issueBreakdown = issues.map((issue) => `${issue.n} ${issue.label}`).join(" · ");

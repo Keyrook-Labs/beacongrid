@@ -1,6 +1,6 @@
 {
   "name": "beacongrid",
-  "version": "2.10.0",
+  "version": "2.11.0",
   "private": true,
   "description": "BeaconGrid: trust directory, capability prober and the agentify-dom bridge for the Open Agentic Web.",
   "type": "module",
