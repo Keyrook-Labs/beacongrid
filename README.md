@@ -9,7 +9,7 @@ working system:
 
 | Prompt | What BeaconGrid ships |
 | --- | --- |
-| A directory or discovery agent that lets agents find each other | A directory of all 407 sites in the official [`agentic_websites.md`](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/agentic_websites.md) plus our live peers (Fieldcraft Optical, PortDesk, HarborQuote), searchable by words, declared action, category and "bridge declared", and **itself callable by other agentic sites** through its action bridge (`search_agent_directory`, `get_registry_state`, `callerOrigins: ["*"]`) |
+| A directory or discovery agent that lets agents find each other | A directory of all **429 sites** in the official [`agentic_websites.md`](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/agentic_websites.md) (snapshot 2026-12-30, including our own four merged entries from [PR #481](https://github.com/cognizant-ai-labs/agentic-web/pull/481)), searchable by words, declared action, category and "bridge declared", and **itself callable by other agentic sites** through its action bridge (`search_agent_directory`, `get_registry_state`, `callerOrigins: ["*"]`) |
 | A trust or identity component that lets agents verify who they're talking to | A browser-side prober that reads a site's public agent files, asks its action bridge what it shares, verifies an **ECDSA P-256 publisher attestation**, and scores a transparent **Trust Passport (0–100)** with a SHA-256 manifest pin; plus a signed, append-only **Trusted Peers Ledger** that [catches a changed publisher key](#key-continuity-and-the-key-swap-drill) on every later probe, and a [prompt-injection firewall](#prompt-injection-firewall-and-drill) between a peer's words and BeaconGrid's agent |
 | A reusable JavaScript library that turns any web page into an agent | [`packages/agentify-dom`](packages/agentify-dom/): 14,914 bytes, zero dependencies. `data-oaw-*` attributes or JS specs become runtime actions with schema, refusals, version and total guards, attestation signing and a scaffold that passes the official `build_network.mjs` with 0 errors and 0 warnings |
 
@@ -22,6 +22,12 @@ ready date) change as you toggle rush or quantity, then sign the claim check.
 Below BeaconGrid's tabs, a four-step **trust workflow** ribbon (select peer → live 11-check
 probe → test-call bridge → pin signed receipt) shows where the focused peer stands and jumps to
 each step. It steps aside while two peers are compared.
+
+## New in v2.4.0 · Wave 15 (PR #481 Merged + Offline ECDSA P-256 Receipt Verifier)
+
+- **Official Cognizant Directory PR [#481](https://github.com/cognizant-ai-labs/agentic-web/pull/481) Merged (`f1d4af9`) + Live 429-Site Snapshot (2026-12-30):** Refreshed `site/directory-data.js` directly from the merged `cognizant-ai-labs/agentic-web/docs/agentic_websites.md` (429 official sites, 409 reachable), including PortDesk, HarborQuote, BeaconGrid, Fieldcraft Optical, R7 Agentic Trust Mesh, CivicLaunch, LandedGate, and VoxVow.
+- **Offline ECDSA P-256 Receipt JSON Verifier (`Verify JSON`) & `Download Clean JSON`:** Inside the Trusted Peers Ledger, judges can download a signed ECDSA P-256 receipt bundle (even on an empty ledger via **Download Clean JSON** inside the 1-Byte Tamper Drill), edit any byte locally in any editor, upload it via **Verify JSON**, and watch Web Crypto `ECDSA P-256` + `SHA-256` hash-chain verification independently pass clean receipts and reject any 1-byte tamper without mutating `localStorage`.
+- **Expanded Side-by-Side Live Compare Presets:** Added one-click Trust Passport comparisons for **R7 Agentic Trust Mesh** (`?compare=r7`) and **LandedGate** (`?compare=landedgate`) alongside PortDesk and HarborQuote.
 
 ## New in v2.3.0 · Open Agentic Web Challenge Wave 14
 

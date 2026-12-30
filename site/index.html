@@ -126,6 +126,8 @@
             <button type="button" id="ledger-recheck">Re-check pinned keys</button>
             <button type="button" class="secondary" id="ledger-verify">Verify chain</button>
             <button type="button" class="secondary" id="ledger-export">Export JSON</button>
+            <button type="button" class="secondary" id="ledger-import-verify" aria-controls="ledger-drill">Verify JSON</button>
+            <input type="file" id="ledger-import-file" accept=".json,application/json" hidden>
             <button type="button" class="secondary" id="ledger-tamper" aria-controls="ledger-drill">Simulate 1-Byte Tamper</button>
             <span class="small muted" id="ledger-status" role="status"></span>
           </div>

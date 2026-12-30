@@ -1,7 +1,7 @@
 // BeaconGrid's page UI: the directory, the verifier report, the ledger, the agentify-dom
 // playground and the walkthrough. Every value read from another site goes into the page
 // through textContent, never as HTML.
-import { CATEGORIES, SNAPSHOT_TIERS, declaresAction, entryView, localPeerBase, pickReachablePeer, rank, snapshotTier, topDeclaredActions } from "./registry-core.js";
+import { CATEGORIES, SNAPSHOT_TIERS, TrustLedger, declaresAction, entryView, localPeerBase, pickReachablePeer, rank, snapshotTier, topDeclaredActions } from "./registry-core.js";
 import { DIRECTORY_META, FEATURED_META } from "./directory-data.js";
 import { browserBridgeCall, publisherKey } from "./verifier.js";
 import { STEPS, journeySteps } from "./journey.js";
@@ -1598,7 +1598,54 @@ export class BeaconUI {
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     });
+    const fileInput = $("#ledger-import-file");
+    $("#ledger-import-verify").addEventListener("click", () => {
+      fileInput.value = "";
+      fileInput.click();
+    });
+    fileInput.addEventListener("change", async () => {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+      await BeaconUI.verifyUploadedLedgerJson(file.name, await file.text());
+    });
     BeaconUI.renderLedger();
+  }
+
+  static async verifyUploadedLedgerJson(filename, rawText) {
+    const card = $("#ledger-drill");
+    const status = $("#ledger-status");
+    status.textContent = `Verifying ${filename}…`;
+    const result = await TrustLedger.verifyExportedJson(rawText);
+    const title = h("h3", { id: "ledger-drill-title", tabindex: "-1" }, "Offline ECDSA P-256 Receipt Verifier");
+    const dismiss = h("button", { type: "button", class: "secondary", id: "ledger-restore", on: { click: BeaconUI.restoreLedger } }, "Clear Verifier");
+    card.replaceChildren(h("div", { class: "ledger-drill-head" }, h("div", {}, title,
+      h("p", { class: "muted small" }, `${filename} · Verified offline with Web Crypto ECDSA P-256 — ledger untouched`)), dismiss));
+    if (result.error) {
+      card.append(h("p", { class: "ledger-drill-verdict" }, result.error));
+    } else if (result.ok) {
+      const n = result.receipts.length;
+      card.append(
+        h("p", { class: "ledger-drill-pass" }, `VERIFIED · ${n} ECDSA P-256 ${n === 1 ? "receipt" : "receipts"} intact`),
+        h("ul", { class: "ledger-drill-checks small" },
+          h("li", { class: "ledger-drill-pass" }, "Every ECDSA P-256 signature verified against its embedded public JWK"),
+          h("li", { class: "ledger-drill-pass" }, "Every canonical SHA-256 receipt digest matches"),
+          n > 1 ? h("li", { class: "ledger-drill-pass" }, `Append-only SHA-256 hash chain verified across #1 → #${n}`) : null,
+        ),
+      );
+    } else {
+      const broken = result.receipts.find((r) => !r.ok);
+      card.append(
+        h("p", { class: "ledger-drill-verdict" }, `TAMPER DETECTED · RECEIPT #${broken.seq} FAILED CRYPTOGRAPHIC VERIFICATION`),
+        h("ul", { class: "ledger-drill-checks small" },
+          h("li", { class: broken.signatureOk ? "ledger-drill-pass" : "" }, broken.signatureOk ? "ECDSA P-256 signature valid" : "ECDSA P-256 signature INVALID"),
+          h("li", { class: broken.digestOk ? "ledger-drill-pass" : "" }, broken.digestOk ? "Receipt SHA-256 matches" : "Receipt SHA-256 digest MISMATCH"),
+          h("li", { class: broken.chainOk ? "ledger-drill-pass" : "" }, broken.chainOk ? "Previous-receipt hash link intact" : "SHA-256 chain link BROKEN"),
+        ),
+      );
+    }
+    card.hidden = false;
+    status.textContent = "";
+    title.focus();
   }
 
   static renderLedger() {
@@ -1679,12 +1726,16 @@ export class BeaconUI {
     button.disabled = true;
     status.textContent = "Verifying signed receipts…";
     try {
-      const { demo, clean, tampered, change } = await BeaconUI.registry.ledger.simulateTamper();
+      const { demo, clean, tampered, change, cleanReceipts } = await BeaconUI.registry.ledger.simulateTamper();
       const title = h("h3", { id: "ledger-drill-title", tabindex: "-1" }, "1-Byte Receipt Tamper Drill");
       const source = demo ? "Demo receipt" : `Receipt #${clean.receipts.at(-1).seq}`;
+      const downloadClean = cleanReceipts?.length ? h("button", {
+        type: "button", class: "secondary", id: "ledger-download-clean",
+        on: { click: () => BeaconUI.download("beacongrid-signed-receipt.json", JSON.stringify(cleanReceipts, null, 2), "application/json") },
+      }, "Download Clean JSON") : null;
       const restore = h("button", { type: "button", class: "secondary", id: "ledger-restore", on: { click: BeaconUI.restoreLedger } }, "Restore Clean Chain");
       card.replaceChildren(h("div", { class: "ledger-drill-head" }, h("div", {}, title,
-        h("p", { class: "muted small" }, `${source} · In-tab drill only — nothing persisted`)), restore));
+        h("p", { class: "muted small" }, `${source} · In-tab drill only — nothing persisted`)), h("div", { class: "buttons" }, downloadClean, restore)));
       if (!clean.ok) {
         const broken = clean.receipts.find((r) => !r.ok);
         card.append(h("p", { class: "ledger-drill-verdict" }, `Baseline verification failed at receipt #${broken.seq}.`));

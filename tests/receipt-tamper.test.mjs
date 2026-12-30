@@ -140,3 +140,41 @@ test("an already-broken ledger is reported as a failed baseline", async () => {
   assert.equal(drill.tampered, undefined);
   assert.equal(writes(), 2);
 });
+
+test("verifyExportedJson independently verifies clean exported ECDSA P-256 receipts and catches 1-byte edits or malformed JSON", async () => {
+  const { ledger } = browserLedger();
+  await pin(ledger, "alpha");
+  await pin(ledger, "beta");
+  const exported = JSON.stringify(ledger.receipts, null, 2);
+
+  const ok = await TrustLedger.verifyExportedJson(exported);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.error, null);
+  assert.equal(ok.receipts.length, 2);
+  assert.deepEqual(ok.receipts.map((r) => [r.ok, r.signatureOk, r.digestOk, r.chainOk]), [
+    [true, true, true, true],
+    [true, true, true, true],
+  ]);
+
+  // Flip 1 byte in the exported JSON file (simulating a user editing the downloaded JSON in a text editor).
+  const edited = JSON.parse(exported);
+  edited[1].payload.networkName = "Tampered Beta";
+  const caught = await TrustLedger.verifyExportedJson(JSON.stringify(edited));
+  assert.equal(caught.ok, false);
+  assert.equal(caught.receipts[1].signatureOk, false);
+  assert.equal(caught.receipts[1].digestOk, false);
+
+  // Single receipt object (e.g. from Download Clean JSON on an empty ledger) is also supported.
+  const drill = await browserLedger().ledger.simulateTamper();
+  assert.equal(drill.cleanReceipts.length, 1);
+  const single = await TrustLedger.verifyExportedJson(JSON.stringify(drill.cleanReceipts[0]));
+  assert.equal(single.ok, true);
+
+  // Malformed JSON and empty arrays fail cleanly without throwing.
+  const badJson = await TrustLedger.verifyExportedJson("{not valid json");
+  assert.equal(badJson.ok, false);
+  assert.match(badJson.error, /Invalid JSON/i);
+  const empty = await TrustLedger.verifyExportedJson("[]");
+  assert.equal(empty.ok, false);
+  assert.match(empty.error, /non-empty JSON array/i);
+});

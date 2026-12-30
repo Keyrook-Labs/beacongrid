@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
 import { PRESETS, buildComparison, declaredCallerOrigins, presetOf, presetPair, presetsFor, readDeclaredScope, siteName } from "../site/compare.js";
-import { FEATURED } from "../site/directory-data.js";
+import { DIRECTORY, FEATURED } from "../site/directory-data.js";
 import { localPeerBase } from "../site/registry-core.js";
 import { CHECKS, probeSite } from "../site/verifier.js";
 import { siteServer } from "../scripts/serve.mjs";
@@ -69,11 +69,13 @@ test("a site that cannot be read says so instead of passing anything", async () 
   assert.equal(cmp.b.name, "down.example");
 });
 
-test("names fall back from brand to host, and the presets are the featured peers", () => {
+test("names fall back from brand to host, and the presets all belong to the indexed directory", () => {
   assert.equal(siteName({ brand: null, networkName: null, base: "https://a.example:8443/x/" }), "a.example:8443");
   assert.equal(siteName({ brand: "Brand", base: "https://a.example/" }), "Brand");
-  assert.deepEqual(PRESETS.map((p) => [p.name, p.url]), FEATURED.map((e) => [e.name, e.url]));
-  assert.deepEqual(PRESETS.map((p) => p.label), ["Compare PortDesk vs Fieldcraft", "Compare HarborQuote vs Fieldcraft"]);
+  const urls = new Set([...DIRECTORY, ...FEATURED].map((e) => e.url));
+  for (const preset of PRESETS) assert.ok(urls.has(preset.url), `${preset.url} is indexed`);
+  assert.deepEqual(PRESETS.slice(0, 2).map((p) => p.label), ["Compare PortDesk vs Fieldcraft", "Compare HarborQuote vs Fieldcraft"]);
+  assert.deepEqual(PRESETS.map((p) => p.id), ["portdesk", "harborquote", "r7", "landedgate"]);
 });
 
 test("a preset puts the featured peer first and the local Fieldcraft second in development", () => {
@@ -85,7 +87,7 @@ test("a preset puts the featured peer first and the local Fieldcraft second in d
   assert.equal(presetPair("javascript:alert(1)", local), null, "?compare= takes preset ids only");
   assert.equal(presetOf(a, b, local), "portdesk");
   assert.equal(presetOf(b, a, local), null, "swapped peers are not the preset");
-  assert.deepEqual(presetsFor(local, local).map((p) => p.id), ["portdesk", "harborquote"]);
+  assert.deepEqual(presetsFor(local, local).map((p) => p.id), ["portdesk", "harborquote", "r7", "landedgate"]);
   assert.deepEqual(presetsFor("https://harborquote-peer.pages.dev/", local).map((p) => p.id), ["harborquote"]);
   assert.deepEqual(presetsFor("https://other.example/", local), []);
 });

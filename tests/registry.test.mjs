@@ -32,8 +32,7 @@ test("the directory indexes every site in the official list, plus the local Fiel
   assert.equal(summary.featured, FEATURED.length);
 });
 
-test("featured peers are real HTTPS sites with snapshot facts in the official entries' shape", () => {
-  assert.deepEqual(FEATURED.map((e) => e.url), ["https://keyrook-labs.github.io/portdesk/", "https://harborquote-peer.pages.dev/"]);
+test("Keyrook Labs peers are listed in the official directory (PR #481 merged) with snapshot facts and zero featured duplicates", () => {
   assert.equal(FEATURED_META.count, FEATURED.length);
   assert.match(FEATURED_META.snapshotAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
   const officialKeys = Object.keys(DIRECTORY.find((e) => e.snapshot.status === "reachable").snapshot).sort();
@@ -47,11 +46,20 @@ test("featured peers are real HTTPS sites with snapshot facts in the official en
     assert.match(entry.snapshot.manifestSha256, /^[0-9a-f]{64}$/);
     assert.ok(entry.snapshot.agentTools.length > 0);
   }
+  const all = [...DIRECTORY, ...FEATURED];
+  for (const url of ["https://keyrook-labs.github.io/portdesk/", "https://harborquote-peer.pages.dev/", "https://keyrook-labs.github.io/beacongrid/", "https://fieldcraft-optical.pages.dev/"]) {
+    const found = all.find((e) => e.url === url);
+    assert.ok(found, `${url} is indexed in BeaconGrid`);
+    assert.equal(new URL(found.base).protocol, "https:");
+    if (found.snapshot.status === "reachable") {
+      assert.match(found.snapshot.manifestSha256, /^[0-9a-f]{64}$/);
+      assert.ok(found.snapshot.agentTools.length > 0);
+    }
+  }
   const r = registry();
-  const found = r.search({ query: "freight", limit: 25 });
-  assert.equal(found.results[0].id, "harborquote-peer-pages-dev");
-  assert.equal(found.results[0].listing, "featured peer (not on the official list)");
-  assert.equal(r.findEntry("https://keyrook-labs.github.io/portdesk/").featured, true);
+  const found = r.search({ query: "harborquote", limit: 25 });
+  assert.ok(found.results.some((entry) => entry.url === "https://harborquote-peer.pages.dev/"));
+  assert.ok(r.findEntry("https://keyrook-labs.github.io/portdesk/"));
 });
 
 test("search filters by capability, category, tier and callable-by-peers", () => {

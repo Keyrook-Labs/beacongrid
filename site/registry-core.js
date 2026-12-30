@@ -347,8 +347,9 @@ export class TrustLedger {
       copy.push(await signReceipt(fields, await generateSigningKeys(false), copy));
     }
 
+    const cleanReceipts = structuredClone(copy);
     const clean = await this.verify(copy);
-    if (!clean.ok) return { demo, clean };
+    if (!clean.ok) return { demo, clean, cleanReceipts };
 
     const { payload } = copy.at(-1);
     // Editing the newest receipt's incoming link demonstrates a link break without a successor.
@@ -360,7 +361,54 @@ export class TrustLedger {
     payload[field] = changed + value.slice(1);
 
     const tampered = await this.verify(copy);
-    return { demo, clean, tampered, change: { field, original, changed } };
+    return { demo, clean, tampered, change: { field, original, changed }, cleanReceipts };
+  }
+
+  /**
+   * Independently verify an exported or externally edited receipt bundle JSON string.
+   * Accepts either an array of receipts (from Export JSON) or a single signed receipt object.
+   * Never touches localStorage.
+   */
+  static async verifyExportedJson(rawText) {
+    let parsed;
+    try {
+      parsed = JSON.parse(String(rawText ?? ""));
+    } catch {
+      return { ok: false, error: "Invalid JSON: could not parse receipt file.", receipts: [] };
+    }
+    const list = Array.isArray(parsed) ? parsed : (parsed && typeof parsed === "object" && parsed.payload ? [parsed] : null);
+    if (!list || list.length === 0) {
+      return { ok: false, error: "Expected a non-empty JSON array of signed receipts (or a single signed receipt object).", receipts: [] };
+    }
+    const results = [];
+    let prev = null;
+    for (let i = 0; i < list.length; i++) {
+      const receipt = list[i];
+      if (!receipt || typeof receipt !== "object" || !receipt.payload || typeof receipt.payload !== "object") {
+        return { ok: false, error: `Receipt #${i + 1} is missing a signed payload object.`, receipts: [] };
+      }
+      const p = receipt.payload;
+      const digest = await sha256Hex(canonicalJson(p));
+      const digestOk = digest === receipt.receiptSha256;
+      let signatureOk = false;
+      try {
+        signatureOk = Boolean(p.ledgerPublicKeyJwk && receipt.signature)
+          && await verifyPayload(p, receipt.signature, p.ledgerPublicKeyJwk);
+      } catch {
+        signatureOk = false;
+      }
+      const chainOk = i === 0 ? (p.prevReceiptSha256 === null || p.prevReceiptSha256 === undefined) : p.prevReceiptSha256 === prev;
+      results.push({
+        seq: p.seq ?? (i + 1),
+        base: p.base || "unknown",
+        ok: digestOk && signatureOk && chainOk,
+        digestOk,
+        signatureOk,
+        chainOk,
+      });
+      prev = digest;
+    }
+    return { ok: results.every((r) => r.ok), error: null, receipts: results };
   }
 }
 

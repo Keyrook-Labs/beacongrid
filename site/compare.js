@@ -5,10 +5,12 @@
 import { sha256Hex } from "./lib/agentify-dom.js";
 import { CHECKS, fetchPublic } from "./verifier.js";
 
-/** The one-click comparisons: a featured peer (Peer A) against Fieldcraft Optical (Peer B). */
+/** The one-click comparisons: official ecosystem & Keyrook Labs peers (Peer A) against Fieldcraft Optical (Peer B). */
 export const PRESETS = Object.freeze([
   Object.freeze({ id: "portdesk", name: "PortDesk", url: "https://keyrook-labs.github.io/portdesk/", label: "Compare PortDesk vs Fieldcraft" }),
   Object.freeze({ id: "harborquote", name: "HarborQuote", url: "https://harborquote-peer.pages.dev/", label: "Compare HarborQuote vs Fieldcraft" }),
+  Object.freeze({ id: "r7", name: "R7 Agentic Trust Mesh", url: "https://r7ai.xyz/agentic/", label: "Compare R7 Trust Mesh vs Fieldcraft" }),
+  Object.freeze({ id: "landedgate", name: "LandedGate", url: "https://landedgate.pages.dev/", label: "Compare LandedGate vs Fieldcraft" }),
 ]);
 
 /**

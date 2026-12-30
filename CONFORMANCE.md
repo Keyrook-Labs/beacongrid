@@ -1,5 +1,7 @@
 # Cognizant Stage 1 conformance
 
+> **Official Cognizant AI Labs Directory Status:** Both BeaconGrid and Fieldcraft Optical are **APPROVED & MERGED** in [`cognizant-ai-labs/agentic-web` PR #481](https://github.com/cognizant-ai-labs/agentic-web/pull/481) (commit `f1d4af9`).
+
 The official `conformance/check_site.mjs` run from 2026-12-30 checked the published sites
 and drove the reference layout in headless Chrome 159 with `--scripted-only`. The checker
 used a stand-in Otari key and scripted model responses. P2 (real model acceptance) is
