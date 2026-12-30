@@ -103,6 +103,27 @@ export function badgeMarkdown(passport, home = PUBLIC_HOME) {
   return `[![BeaconGrid Trust](${badgeUrl(passport)})](${probePermalink(passport.base || passport.input, home)})`;
 }
 
+/** Escape HTML attribute values for generated embed snippets. */
+function escapeAttr(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/**
+ * Two-line drop-in HTML snippet for the zero-dependency <beacongrid-passport> Web Component.
+ *
+ * :param passport: A passport from probeSite.
+ * :param home: BeaconGrid's address where packages/beacongrid-passport/ is hosted.
+ * :return: Two-line HTML snippet.
+ */
+export function embedSnippet(passport, home = PUBLIC_HOME) {
+  const baseHome = new URL(home);
+  baseHome.search = "";
+  baseHome.hash = "";
+  const scriptUrl = new URL("packages/beacongrid-passport/beacongrid-passport.js", baseHome).href;
+  const target = passport.base || passport.input;
+  return `<script type="module" src="${escapeAttr(scriptUrl)}"></script>\n<beacongrid-passport src="${escapeAttr(target)}"></beacongrid-passport>`;
+}
+
 /**
  * What the passport says about the publisher attestation, in one word.
  *

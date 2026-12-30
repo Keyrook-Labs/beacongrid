@@ -7,7 +7,7 @@ import { browserBridgeCall, publisherKey } from "./verifier.js";
 import { STEPS, journeySteps } from "./journey.js";
 import { PRESETS, buildComparison, presetOf, presetPair, presetsFor, readDeclaredScope, siteName } from "./compare.js";
 import { RUNS, benchmarkBridge, formatBytes, formatMs, sharedScale } from "./bridge-bench.js";
-import { PUBLIC_HOME, badgeMarkdown, parseProbeParam, passportFilename, passportReportText, probePermalink, scoreTone } from "./passport-share.js";
+import { PUBLIC_HOME, badgeMarkdown, embedSnippet, parseProbeParam, passportFilename, passportReportText, probePermalink, scoreTone } from "./passport-share.js";
 import { auditFilename, auditJson, auditMarkdown, auditReport, redactDeep } from "./audit-export.js";
 import { createWireTrace, frameText, traceSummary, tracedClient } from "./wire-trace.js";
 import { SUITE_FILENAME, SUITE_ID, SUITE_STATUS, runSuite, suiteMarkdown, suiteReport, suiteSummary, suiteTargets } from "./suite.js";
@@ -980,13 +980,44 @@ export class BeaconUI {
       BeaconUI.flash(exportJson, "Downloaded ✓", "Export Passport JSON");
       status.textContent = `Saved ${name}.`;
     } } }, "Export Passport JSON");
+    const snippet = embedSnippet(p, home);
+    const embedSlot = h("div", { class: "embed-preview-slot", id: "share-embed-slot", hidden: true });
+    const copyEmbed = h("button", { type: "button", class: "secondary small", id: "share-embed", title: snippet, on: { click: async () => {
+      const ok = await BeaconUI.copyText(snippet);
+      BeaconUI.flash(copyEmbed, ok ? "Copied ✓" : "Copy failed", "Copy Embed Widget");
+      status.textContent = ok ? "<beacongrid-passport> HTML snippet copied to clipboard." : "The browser refused the clipboard.";
+    } } }, "Copy Embed Widget");
+    const previewEmbed = h("button", { type: "button", class: "secondary small", id: "share-embed-preview", "aria-expanded": "false", "aria-controls": "share-embed-slot", on: { click: () => {
+      const opening = embedSlot.hidden;
+      embedSlot.hidden = !opening;
+      previewEmbed.setAttribute("aria-expanded", String(opening));
+      previewEmbed.textContent = opening ? "Hide Widget" : "Preview Widget";
+      if (opening && !embedSlot.childElementCount) {
+        const widget = document.createElement("beacongrid-passport");
+        widget.setAttribute("src", p.base);
+        widget.setAttribute("home", home);
+        if (typeof widget.setPassport === "function") widget.setPassport(p);
+        embedSlot.replaceChildren(
+          h("div", { class: "embed-preview-head" },
+            h("span", { class: "small muted" }, "Drop-in Shadow DOM component (0 dependencies · Web Crypto ECDSA P-256)"),
+            h("a", { class: "mono small", href: "packages/beacongrid-passport/beacongrid-passport.js", target: "_blank", rel: "noopener" }, "beacongrid-passport.js")),
+          widget,
+          h("pre", { class: "code embed-code", tabindex: "0" }, snippet),
+        );
+      }
+    } } }, "Preview Widget");
     const permalink = probePermalink(p.base, home);
-    return h("div", { class: "share-bar" },
-      copy,
-      exportJson,
-      BeaconUI.auditButtons([p], status),
-      h("a", { class: "share-link mono", href: permalink, title: "Permalink: opens BeaconGrid's verifier and probes this site" }, permalink.replace(/^https?:\/\//, "")),
-      status,
+    return h("div", { class: "share-wrap" },
+      h("div", { class: "share-bar" },
+        copy,
+        copyEmbed,
+        previewEmbed,
+        exportJson,
+        BeaconUI.auditButtons([p], status),
+        h("a", { class: "share-link mono", href: permalink, title: "Permalink: opens BeaconGrid's verifier and probes this site" }, permalink.replace(/^https?:\/\//, "")),
+        status,
+      ),
+      embedSlot,
     );
   }
 

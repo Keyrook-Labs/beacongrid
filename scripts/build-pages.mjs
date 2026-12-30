@@ -64,6 +64,8 @@ if (beaconGridOnly) {
 await cp(path.join(ROOT, "site"), DOCS, { recursive: true });
 await mkdir(path.join(DOCS, "packages", "agentify-dom"), { recursive: true });
 for (const file of ["agentify-dom.js", "README.md"]) await cp(path.join(ROOT, "packages", "agentify-dom", file), path.join(DOCS, "packages", "agentify-dom", file));
+await mkdir(path.join(DOCS, "packages", "beacongrid-passport"), { recursive: true });
+for (const file of ["beacongrid-passport.js", "README.md"]) await cp(path.join(ROOT, "packages", "beacongrid-passport", file), path.join(DOCS, "packages", "beacongrid-passport", file));
 await writeFile(path.join(DOCS, ".nojekyll"), "");
 if (!beaconGridOnly) {
   await cp(path.join(ROOT, "demo-shop"), docsPartner, { recursive: true });

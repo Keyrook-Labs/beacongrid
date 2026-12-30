@@ -1,0 +1,345 @@
+// <beacongrid-passport>: Zero-dependency Shadow DOM Web Component for the Open Agentic Web.
+// Drop two lines of HTML on any page to display a live browser-verified Trust Passport
+// (HTTPS, manifest SHA-256, closed peer policy, and ECDSA P-256 publisher attestation via
+// Web Crypto). Runs entirely in the visitor's browser; never phones home.
+//
+// Usage:
+//   <script type="module" src="https://keyrook-labs.github.io/beacongrid/packages/beacongrid-passport/beacongrid-passport.js"></script>
+//   <beacongrid-passport src="https://your-site.example/"></beacongrid-passport>
+//
+// MIT License · Keyrook Labs · https://keyrook-labs.github.io/beacongrid/
+
+export const COMPONENT_VERSION = "1.0.0";
+export const DEFAULT_HOME = "https://keyrook-labs.github.io/beacongrid/";
+const ATTESTATION_TYPE = "agentify-dom/attestation/v1";
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const ECDSA = { name: "ECDSA", namedCurve: "P-256" };
+const SIG = { name: "ECDSA", hash: "SHA-256" };
+
+const plain = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+const toBytes = (d) => (typeof d === "string" ? new TextEncoder().encode(d) : d instanceof Uint8Array ? d : new Uint8Array(d));
+const unb64url = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+
+function canonicalJson(v) {
+  if (Array.isArray(v)) return `[${v.map(canonicalJson).join(",")}]`;
+  if (plain(v)) {
+    return `{${Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => `${JSON.stringify(k)}:${canonicalJson(v[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(v);
+}
+
+async function sha256Hex(data) {
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", toBytes(data));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function jwkMembers(jwk) {
+  return { crv: jwk.crv, kty: jwk.kty, x: jwk.x, y: jwk.y };
+}
+
+async function verifyAttestation(attestation, manifestBytes, origin) {
+  if (!plain(attestation) || attestation.type !== ATTESTATION_TYPE || !plain(attestation.publicKeyJwk) || !Array.isArray(attestation.subjects)) {
+    return { status: "invalid", ok: false, reason: "Invalid attestation format." };
+  }
+  const { signature, ...payload } = attestation;
+  const members = jwkMembers(attestation.publicKeyJwk);
+  const fp = `sha256:${await sha256Hex(canonicalJson(members))}`;
+  const fingerprintValid = fp === attestation.keyFingerprint;
+  let signatureValid = false;
+  if (typeof signature === "string") {
+    try {
+      const key = await globalThis.crypto.subtle.importKey("jwk", { ...members, ext: true }, ECDSA, false, ["verify"]);
+      signatureValid = await globalThis.crypto.subtle.verify(SIG, key, unb64url(signature), toBytes(canonicalJson(payload)));
+    } catch {
+      signatureValid = false;
+    }
+  }
+  const manifestHash = await sha256Hex(manifestBytes);
+  const manifestSubject = attestation.subjects.find((s) => s?.path === "agent-manifest.json");
+  const manifestMatch = Boolean(manifestSubject && manifestSubject.sha256 === manifestHash);
+  const originBound = Array.isArray(attestation.origins) && attestation.origins.includes(origin);
+  if (!signatureValid) return { status: "tampered", ok: false, fingerprint: fp, publisher: attestation.publisher?.name || null, reason: "ECDSA P-256 signature failed." };
+  if (!fingerprintValid) return { status: "tampered", ok: false, fingerprint: fp, publisher: attestation.publisher?.name || null, reason: "Key fingerprint mismatch." };
+  if (!manifestMatch) return { status: "tampered", ok: false, fingerprint: fp, publisher: attestation.publisher?.name || null, reason: "agent-manifest.json digest differs from signed attestation." };
+  if (!originBound) return { status: "origin-mismatch", ok: false, fingerprint: fp, publisher: attestation.publisher?.name || null, reason: `Origin ${origin} is not listed in attestation.origins.` };
+  return {
+    status: "verified",
+    ok: true,
+    fingerprint: fp,
+    publisher: attestation.publisher?.name || null,
+    issuedAt: attestation.issuedAt || null,
+    reason: "ECDSA P-256 signature, origin binding, and manifest SHA-256 verified.",
+  };
+}
+
+/**
+ * Validate a target URL for live inspection: https:// only, or http:// on loopback.
+ */
+export function validateSrc(raw) {
+  const text = String(raw ?? "").trim();
+  if (!text || text.length > 300) return { ok: false, reason: "src must be a non-empty https:// URL (max 300 chars)." };
+  let url;
+  try {
+    url = new URL(text);
+  } catch {
+    return { ok: false, reason: "src must be a valid absolute URL." };
+  }
+  const local = url.protocol === "http:" && LOOPBACK.has(url.hostname);
+  if (url.protocol !== "https:" && !local) {
+    return { ok: false, reason: `Refused scheme ${url.protocol} (https:// required).` };
+  }
+  if (url.username || url.password) return { ok: false, reason: "Credentials in URL are refused." };
+  url.hash = "";
+  url.search = "";
+  const base = /\.(json|html?)$/.test(url.pathname) ? new URL("./", url).href : (url.href.endsWith("/") ? url.href : `${url.href}/`);
+  return { ok: true, base, origin: url.origin, https: url.protocol === "https:" };
+}
+
+/**
+ * Inspect an Open Agentic Website directly from the browser (or Node 22+ in tests).
+ *
+ * :param src: Site folder URL (or manifest URL).
+ * :param options: {fetch}.
+ * :return: Plain passport summary object.
+ */
+export async function inspectPassport(src, options = {}) {
+  const checked = validateSrc(src);
+  if (!checked.ok) {
+    return { ok: false, tier: "invalid", label: "Invalid URL", tone: "bad", reason: checked.reason, src: String(src ?? "") };
+  }
+  const fetchImpl = options.fetch || globalThis.fetch.bind(globalThis);
+  let manifestRes;
+  try {
+    manifestRes = await fetchImpl(new URL("agent-manifest.json", checked.base));
+  } catch (err) {
+    return { ok: false, base: checked.base, origin: checked.origin, tier: "blocked", label: "CORS / Unreachable", tone: "bad", reason: err?.message || "Network or CORS failure." };
+  }
+  if (!manifestRes.ok) {
+    return { ok: false, base: checked.base, origin: checked.origin, tier: "unreachable", label: `HTTP ${manifestRes.status}`, tone: "bad", reason: `agent-manifest.json returned HTTP ${manifestRes.status}.` };
+  }
+  const manifestBytes = new Uint8Array(await manifestRes.arrayBuffer());
+  const manifestSha256 = await sha256Hex(manifestBytes);
+  let manifest;
+  try {
+    manifest = JSON.parse(new TextDecoder().decode(manifestBytes));
+  } catch {
+    return { ok: false, base: checked.base, origin: checked.origin, manifestSha256, tier: "invalid", label: "Invalid Manifest", tone: "bad", reason: "agent-manifest.json is not valid JSON." };
+  }
+  const net = Array.isArray(manifest.networks) ? manifest.networks[0] || {} : {};
+  const peerPolicy = manifest.peer_policy?.mode || "undeclared";
+  const hasBridge = Boolean(manifest.actions?.bridge);
+  const byok = Boolean(manifest.llm_router?.byok_router);
+  const brand = manifest.brand || net.name || new URL(checked.base).host;
+
+  let attestation = { status: "absent", ok: false, publisher: null, fingerprint: null, reason: "No attestation.json published." };
+  try {
+    const attRes = await fetchImpl(new URL("attestation.json", checked.base));
+    if (attRes.ok) {
+      const attJson = await attRes.json();
+      attestation = await verifyAttestation(attJson, manifestBytes, checked.origin);
+    }
+  } catch {
+    // Absence or unreadable attestation leaves status as absent.
+  }
+
+  let tier = "conformant";
+  let label = "Conformant";
+  let tone = "fair";
+  if (attestation.status === "tampered" || attestation.status === "invalid") {
+    tier = "tampered";
+    label = "Tampered";
+    tone = "bad";
+  } else if (attestation.status === "origin-mismatch") {
+    tier = "origin-mismatch";
+    label = "Origin Mismatch";
+    tone = "bad";
+  } else if (attestation.ok && peerPolicy === "closed" && (checked.https || LOOPBACK.has(new URL(checked.base).hostname))) {
+    tier = "attested";
+    label = "Attested";
+    tone = "good";
+  } else if (peerPolicy === "closed") {
+    tier = "conformant";
+    label = "Conformant";
+    tone = "fair";
+  }
+
+  return {
+    ok: tier !== "tampered" && tier !== "origin-mismatch",
+    base: checked.base,
+    origin: checked.origin,
+    brand,
+    network: net.name || null,
+    frontAgent: net.front_man || null,
+    peerPolicy,
+    hasBridge,
+    byok,
+    https: checked.https,
+    manifestSha256,
+    attestation,
+    tier,
+    label,
+    tone,
+    verifiedAt: new Date().toISOString(),
+  };
+}
+
+const STYLE = `
+:host { display: block; font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #111827; max-width: 540px; }
+.card { border: 1px solid #d1d5db; border-top: 3px solid var(--accent, #047857); background: #ffffff; padding: 12px 14px; font-size: 12.5px; line-height: 1.45; }
+.card.tone-good { --accent: #047857; --pill-bg: #ecfdf5; --pill-fg: #065f46; --pill-bd: #a7f3d0; }
+.card.tone-fair { --accent: #b45309; --pill-bg: #fffbeb; --pill-fg: #92400e; --pill-bd: #fde68a; }
+.card.tone-bad  { --accent: #b91c1c; --pill-bg: #fef2f2; --pill-fg: #991b1b; --pill-bd: #fecaca; }
+.card.tone-wait { --accent: #4b5563; --pill-bg: #f3f4f6; --pill-fg: #374151; --pill-bd: #d1d5db; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.brand-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mark { width: 16px; height: 16px; flex-shrink: 0; }
+.title { font-weight: 700; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill { font: 700 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.04em; text-transform: uppercase; padding: 4px 8px; border: 1px solid var(--pill-bd); background: var(--pill-bg); color: var(--pill-fg); white-space: nowrap; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; padding: 8px 0; border-top: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; }
+.k { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: #6b7280; }
+.v { display: block; font: 600 11.5px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; color: #111827; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: 11px; color: #4b5563; }
+.foot a { color: #047857; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.foot a:hover { text-decoration: underline; }
+.err { color: #991b1b; margin: 4px 0 0; font-size: 12px; }
+`;
+
+function el(tag, attrs = {}, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    node.setAttribute(k, String(v));
+  }
+  for (const kid of kids.flat()) {
+    if (kid !== null && kid !== undefined && kid !== false) {
+      node.append(typeof kid === "string" ? document.createTextNode(kid) : kid);
+    }
+  }
+  return node;
+}
+
+if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined") {
+  class BeaconGridPassportElement extends HTMLElement {
+    static get observedAttributes() {
+      return ["src", "home"];
+    }
+
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._ticket = 0;
+      this._data = null;
+    }
+
+    connectedCallback() {
+      if (this._data) this._render(this._data);
+      else this.refresh();
+    }
+
+    attributeChangedCallback() {
+      if (this.isConnected && !this._data) this.refresh();
+    }
+
+    /** Hydrate immediately from an existing BeaconGrid passport object (optional). */
+    setPassport(passport) {
+      if (!passport) return;
+      const att = passport.attestation || {};
+      const status = att.present ? (passport.tampered ? "tampered" : att.signatureValid && att.originBound !== false ? "verified" : "invalid") : "absent";
+      const tone = !passport.ok || passport.tier === "tampered" ? "bad" : passport.score >= 80 ? "good" : "fair";
+      this._data = {
+        ok: Boolean(passport.ok),
+        base: passport.base || passport.input,
+        brand: passport.brand || passport.networkName || passport.origin || "Open Agentic Site",
+        peerPolicy: passport.peerPolicy || "undeclared",
+        hasBridge: passport.bridge?.status === "connected" || Boolean(passport.actions?.bridge),
+        manifestSha256: passport.manifestSha256 || "—",
+        attestation: {
+          status,
+          ok: status === "verified",
+          publisher: att.publisher?.name || null,
+          fingerprint: att.keyFingerprint || null,
+        },
+        label: passport.score !== undefined ? `${passport.score}/100 ${passport.tierLabel || passport.tier}` : (passport.tierLabel || "Verified"),
+        tone,
+      };
+      this._render(this._data);
+    }
+
+    async refresh() {
+      const src = this.getAttribute("src");
+      if (!src) {
+        this._renderLoading("Set src=\"https://your-site.example/\" to verify live.");
+        return;
+      }
+      const ticket = ++this._ticket;
+      this._renderLoading(`Verifying ${src}…`);
+      const data = await inspectPassport(src);
+      if (ticket !== this._ticket) return;
+      this._render(data);
+    }
+
+    _home() {
+      const raw = this.getAttribute("home") || DEFAULT_HOME;
+      try {
+        const u = new URL(raw);
+        if (u.protocol === "https:" || (u.protocol === "http:" && LOOPBACK.has(u.hostname))) return u.href;
+      } catch {}
+      return DEFAULT_HOME;
+    }
+
+    _probeHref(target) {
+      const home = new URL(this._home());
+      home.search = "";
+      home.hash = "";
+      return `${home.href}?probe=${encodeURIComponent(target).replace(/%3A/gi, ":").replace(/%2F/gi, "/")}`;
+    }
+
+    _renderLoading(message) {
+      this.shadowRoot.replaceChildren(
+        el("style", {}, STYLE),
+        el("div", { class: "card tone-wait", role: "status" },
+          el("div", { class: "head" },
+            el("span", { class: "title" }, "BeaconGrid Trust Passport"),
+            el("span", { class: "pill" }, "VERIFYING")),
+          el("div", { class: "foot" }, el("span", {}, message))),
+      );
+    }
+
+    _render(d) {
+      const target = d.base || this.getAttribute("src") || "";
+      const sha = d.manifestSha256 ? `${d.manifestSha256.slice(0, 16)}…` : "—";
+      const sig = d.attestation?.ok
+        ? `ECDSA P-256 · ${d.attestation.publisher || "Verified"}`
+        : d.attestation?.status === "absent"
+          ? "No publisher attestation"
+          : (d.attestation?.reason || d.attestation?.status || "Unverified");
+      const kv = (k, v) => el("div", {}, el("span", { class: "k" }, k), el("span", { class: "v", title: v }, v));
+      const mark = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      mark.setAttribute("viewBox", "0 0 24 24");
+      mark.setAttribute("class", "mark");
+      mark.setAttribute("aria-hidden", "true");
+      mark.innerHTML = '<rect x="1" y="1" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M1 8.3h22M1 15.7h22M8.3 1v22M15.7 1v22" stroke="currentColor" stroke-width="0.75"/><rect x="8.3" y="8.3" width="7.4" height="7.4" fill="#047857"/>';
+
+      const card = el("div", { class: `card tone-${d.tone || "wait"}`, role: "region", "aria-label": `BeaconGrid Trust Passport for ${d.brand || target}` },
+        el("div", { class: "head" },
+          el("div", { class: "brand-wrap" }, mark, el("span", { class: "title" }, d.brand || target)),
+          el("span", { class: "pill" }, d.label || d.tier || "Checked")),
+        d.ok || d.manifestSha256
+          ? el("div", { class: "grid" },
+            kv("Manifest SHA-256", sha),
+            kv("Publisher Signature", sig),
+            kv("Peer Policy", d.peerPolicy || "undeclared"),
+            kv("Action Bridge", d.hasBridge ? "Declared" : "None"))
+          : el("p", { class: "err" }, d.reason || "Could not verify site."),
+        el("div", { class: "foot" },
+          el("span", {}, "Verified client-side via Web Crypto"),
+          target ? el("a", { href: this._probeHref(target), target: "_blank", rel: "noopener noreferrer" }, "Full Trust Passport →") : null),
+      );
+      this.shadowRoot.replaceChildren(el("style", {}, STYLE), card);
+    }
+  }
+
+  if (!customElements.get("beacongrid-passport")) {
+    customElements.define("beacongrid-passport", BeaconGridPassportElement);
+  }
+}

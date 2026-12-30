@@ -9,7 +9,7 @@ working system:
 
 | Prompt | What BeaconGrid ships |
 | --- | --- |
-| A directory or discovery agent that lets agents find each other | A directory of all **429 sites** in the official [`agentic_websites.md`](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/agentic_websites.md) (snapshot 2026-12-30, including our own four merged entries from [PR #481](https://github.com/cognizant-ai-labs/agentic-web/pull/481)), searchable by words, declared action, category and "bridge declared", and **itself callable by other agentic sites** through its action bridge (`search_agent_directory`, `get_registry_state`, `callerOrigins: ["*"]`) |
+| A directory or discovery agent that lets agents find each other | A directory of all **435 sites** in the official [`agentic_websites.md`](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/agentic_websites.md) (snapshot 2026-12-30, 415 reachable, including our own four merged entries from [PR #481](https://github.com/cognizant-ai-labs/agentic-web/pull/481)), searchable by words, declared action, category and "bridge declared", and **itself callable by other agentic sites** through its action bridge (`search_agent_directory`, `get_registry_state`, `callerOrigins: ["*"]`) |
 | A trust or identity component that lets agents verify who they're talking to | A browser-side prober that reads a site's public agent files, asks its action bridge what it shares, verifies an **ECDSA P-256 publisher attestation**, and scores a transparent **Trust Passport (0–100)** with a SHA-256 manifest pin; plus a signed, append-only **Trusted Peers Ledger** that [catches a changed publisher key](#key-continuity-and-the-key-swap-drill) on every later probe, and a [prompt-injection firewall](#prompt-injection-firewall-and-drill) between a peer's words and BeaconGrid's agent |
 | A reusable JavaScript library that turns any web page into an agent | [`packages/agentify-dom`](packages/agentify-dom/): 14,914 bytes, zero dependencies. `data-oaw-*` attributes or JS specs become runtime actions with schema, refusals, version and total guards, attestation signing and a scaffold that passes the official `build_network.mjs` with 0 errors and 0 warnings |
 
@@ -22,6 +22,14 @@ ready date) change as you toggle rush or quantity, then sign the claim check.
 Below BeaconGrid's tabs, a four-step **trust workflow** ribbon (select peer → live 11-check
 probe → test-call bridge → pin signed receipt) shows where the focused peer stands and jumps to
 each step. It steps aside while two peers are compared.
+
+## New in v2.5.0 · Wave 16 (Drop-In `<beacongrid-passport>` Web Component + Live 435-Site Snapshot)
+
+- **Reusable Zero-Dependency `<beacongrid-passport>` Shadow DOM Web Component ([`packages/beacongrid-passport/`](packages/beacongrid-passport/)):** Any Open Agentic Website publisher can embed a live, client-side Web Crypto ECDSA P-256 Trust Passport card with 2 lines of HTML (`<script type="module" src="https://keyrook-labs.github.io/beacongrid/packages/beacongrid-passport/beacongrid-passport.js"></script>` + `<beacongrid-passport src="https://your-site.example/"></beacongrid-passport>`). Verifies HTTPS, `agent-manifest.json` SHA-256, `peer_policy.mode`, and ECDSA P-256 publisher attestation + origin binding entirely in the visitor's browser with 0 servers and 0 dependencies.
+- **1-Click `Copy Embed Widget` & Live `Preview Widget` in Verifier:** Every probed Trust Passport now lets publishers copy the 2-line `<beacongrid-passport>` embed snippet or toggle a live Shadow DOM preview card inline right under the score header.
+- **Refreshed 435-Site Official Directory Snapshot (2026-12-30):** Updated `site/directory-data.js` from upstream `cognizant-ai-labs/agentic-web` (`f6ac143`, **435 official sites · 415 reachable**).
+
+![BeaconGrid v2.5.0 Verifier with live <beacongrid-passport> Shadow DOM Web Component preview on Fieldcraft Optical (100/100 Attested, ECDSA P-256 publisher signature, closed peer policy, 435 official sites listed)](docs_dev/screenshot-embed-widget-v25.png)
 
 ## New in v2.4.0 · Wave 15 (PR #481 Merged + Offline ECDSA P-256 Receipt Verifier)
 
