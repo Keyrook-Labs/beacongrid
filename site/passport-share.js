@@ -112,16 +112,17 @@ function escapeAttr(value) {
  * Two-line drop-in HTML snippet for the zero-dependency <beacongrid-passport> Web Component.
  *
  * :param passport: A passport from probeSite.
- * :param home: BeaconGrid's address where packages/beacongrid-passport/ is hosted.
+ * :param home: BeaconGrid's address where lib/beacongrid-passport.js is hosted.
  * :return: Two-line HTML snippet.
  */
-export function embedSnippet(passport, home = PUBLIC_HOME) {
+export function embedSnippet(passport, home = PUBLIC_HOME, { verifyPeers = false, verifyNetwork = false } = {}) {
   const baseHome = new URL(home);
   baseHome.search = "";
   baseHome.hash = "";
-  const scriptUrl = new URL("packages/beacongrid-passport/beacongrid-passport.js", baseHome).href;
+  const scriptUrl = new URL("lib/beacongrid-passport.js", baseHome).href;
   const target = passport.base || passport.input;
-  return `<script type="module" src="${escapeAttr(scriptUrl)}"></script>\n<beacongrid-passport src="${escapeAttr(target)}"></beacongrid-passport>`;
+  const checks = `${verifyPeers ? " verify-peers" : ""}${verifyNetwork ? " verify-network" : ""}`;
+  return `<script type="module" src="${escapeAttr(scriptUrl)}"></script>\n<beacongrid-passport src="${escapeAttr(target)}"${checks}></beacongrid-passport>`;
 }
 
 /**

@@ -14,6 +14,7 @@ import { SUITE_FILENAME, SUITE_ID, SUITE_STATUS, runSuite, suiteMarkdown, suiteR
 import { CATEGORIES as DIRECTIVES, revealSegments, scanPeer } from "./injection-guard.js";
 import { simulateInjection } from "./injection-drill.js";
 import { formatMeshMarkdown, formatMeshSummary, probePartnerMesh, renderMeshTopologySvg } from "./partner-mesh.js";
+import "./lib/beacongrid-passport.js";
 
 export { scoreTone };
 
@@ -39,6 +40,12 @@ const short = (hex, n = 12) => (hex ? `${hex.slice(0, n)}…${hex.slice(-4)}` : 
 const hostOf = (url) => { try { const u = new URL(url); return `${u.host}${u.pathname === "/" ? "" : u.pathname}`; } catch { return String(url); } };
 
 export const TIER_LABEL = { reachable: "Reachable", "cors-missing": "No CORS", unreachable: "Unreachable", invalid: "Invalid JSON", "local-peer": "Local peer" };
+const READABLE_TIERS = ["reachable", "local-peer"];
+const ISSUE_SEGMENTS = [
+  { key: "cors", tier: "cors-missing", label: "No CORS", hint: "The manifest lacks a CORS header" },
+  { key: "blocked", tier: "unreachable", label: "Blocked", hint: "The manifest could not be reached" },
+  { key: "invalid", tier: "invalid", label: "Invalid JSON", hint: "The manifest is not valid JSON" },
+];
 const MARK = { pass: "✓", partial: "◐", warn: "!", fail: "✕", unchecked: "–", info: "i" };
 /** One-line check names for the inspector's card and the comparison; the full report shows each full label. */
 const CARD_LABEL = {
@@ -148,9 +155,10 @@ function miniDonut(ratio, stroke) {
   const clamped = Math.max(0, Math.min(1, Number(ratio) || 0));
   const r = 9;
   const c = 2 * Math.PI * r;
-  return svg("svg", { class: "kpi-donut", viewBox: "0 0 24 24", width: 22, height: 22, "aria-hidden": "true" },
-    svg("circle", { cx: 12, cy: 12, r, fill: "none", stroke: "#e3e7ed", "stroke-width": 3 }),
-    svg("circle", { cx: 12, cy: 12, r, fill: "none", stroke, "stroke-width": 3, "stroke-linecap": "round", "stroke-dasharray": `${(c * clamped).toFixed(1)} ${c.toFixed(1)}`, transform: "rotate(-90 12 12)" }));
+  const ring = svg("svg", { class: "kpi-donut", viewBox: "0 0 24 24", width: 22, height: 22, "aria-hidden": "true" },
+    svg("circle", { cx: 12, cy: 12, r, fill: "none", stroke: "#e3e7ed", "stroke-width": 3 }));
+  if (clamped > 0) ring.append(svg("circle", { cx: 12, cy: 12, r, fill: "none", stroke, "stroke-width": 3, "stroke-linecap": "round", "stroke-dasharray": `${(c * clamped).toFixed(1)} ${c.toFixed(1)}`, transform: "rotate(-90 12 12)" }));
+  return ring;
 }
 
 /** Compact visual 11-segment check posture bar for the inspector card. */
@@ -189,9 +197,10 @@ export function sampleArgs(schema) {
 
 export class BeaconUI {
   /** `action` is an exact declared-action name, set by a capability chip. */
-  static filters = { query: "", capability: "", action: "", tiers: new Set(), category: "", callable: false, closedPolicy: false };
+  static filters = { query: "", capability: "", action: "", tiers: new Set(), category: "", callable: null, closedPolicy: false };
   static selectedId = null;
   static reportBase = null;
+  static embedPeer = null;
   static previews = new Map();
   /** The peer the trust workflow ribbon follows: the last one selected or probed. */
   static journeyBase = null;
@@ -277,7 +286,11 @@ export class BeaconUI {
     return /^https?:$/.test(location.protocol) ? new URL("./", location.href).href : PUBLIC_HOME;
   }
 
-  static onRegistryChange(kind) {
+  static onRegistryChange(kind, passport) {
+    if (kind === "probe" && passport?.manifestSha256) {
+      BeaconUI.embedPeer = passport.base;
+      if (document.body.dataset.tab === "playground") BeaconUI.showPassportEmbed();
+    }
     BeaconUI.renderMeta();
     BeaconUI.renderLedger();
     if (BeaconUI.selectedId) BeaconUI.renderInspector();
@@ -332,7 +345,39 @@ export class BeaconUI {
       tab.tabIndex = on ? 0 : -1;
       document.getElementById(tab.getAttribute("aria-controls")).hidden = !on;
     }
+    if (name === "playground") BeaconUI.showPassportEmbed();
     if (updateHash && location.hash !== `#${name}`) history.replaceState(null, "", `${location.pathname}${location.search}#${name}`);
+  }
+
+  /** Show the real embed, and keep the copied HTML pointed at the same peer. */
+  static showPassportEmbed() {
+    const slot = $("#passport-embed");
+    const base = BeaconUI.embedPeer || localPeerBase(location.href);
+    if (slot.dataset.peer === base) return;
+    slot.dataset.peer = base;
+    const home = BeaconUI.home();
+    const snippet = embedSnippet({ base }, home, { verifyPeers: true, verifyNetwork: true });
+    const widget = h("beacongrid-passport", { src: base, home, "verify-peers": "", "verify-network": "" });
+    const status = h("span", { class: "muted small", role: "status" });
+    const copy = h("button", { type: "button", id: "passport-embed-copy", class: "small", on: { click: async () => {
+      status.textContent = await BeaconUI.copyText(snippet) ? "Embed HTML copied." : "Clipboard unavailable. Select and copy the HTML below.";
+    } } }, "Copy Embed HTML");
+    slot.replaceChildren(
+      h("div", { class: "embed-tool-head" },
+        h("div", {}, h("h2", { id: "passport-embed-title" }, "Embeddable Trust Passport"),
+          h("p", { class: "muted" }, "Add live OAW trust checks to any site with two lines of HTML.")),
+        h("ul", { class: "embed-capabilities", "aria-label": "Passport capabilities" },
+          ["Web Crypto ECDSA P-256", "BYOK Zero-Proxy Check", "Network + Peer Mesh", "0 Deps · Shadow DOM"].map((label) => h("li", {}, label)))),
+      h("div", { class: "embed-tool-grid" },
+        h("div", { class: "embed-live" },
+          h("div", { class: "embed-pane-head" }, h("h3", {}, "Live preview"),
+            h("button", { type: "button", class: "secondary small", on: { click: () => widget.refresh() } }, "Re-check live")),
+          widget),
+        h("div", { class: "embed-snippet" },
+          h("div", { class: "embed-pane-head" }, h("h3", { id: "passport-snippet-title" }, "Embed HTML"), copy),
+          h("pre", { class: "code embed-code", tabindex: "0", "aria-labelledby": "passport-snippet-title" }, h("code", {}, snippet)),
+          status)),
+    );
   }
 
   // ---- Directory ----
@@ -363,7 +408,7 @@ export class BeaconUI {
     $("#dir-query").addEventListener("input", typed);
     $("#dir-compare").addEventListener("click", () => BeaconUI.runPreset(PRESETS[0].id));
     $("#dir-capability").addEventListener("input", typed);
-    $("#dir-callable").addEventListener("change", (event) => { BeaconUI.filters.callable = event.target.checked; BeaconUI.renderList(); });
+    $("#dir-callable").addEventListener("change", (event) => { BeaconUI.filters.callable = event.target.checked ? true : null; BeaconUI.renderList(); });
     $("#dir-closed").addEventListener("change", (event) => { BeaconUI.filters.closedPolicy = event.target.checked; BeaconUI.renderList(); });
     $("#dir-source").replaceChildren("Source: ", h("a", { href: DIRECTORY_META.source }, "cognizant-ai-labs/agentic-web · agentic_websites.md"), ` · snapshot read from Node on ${DIRECTORY_META.snapshotAt.slice(0, 16).replace("T", " ")} UTC · Probe live re-checks from your browser.`);
     BeaconUI.renderHealth(summary);
@@ -373,30 +418,35 @@ export class BeaconUI {
 
   /**
    * The ecosystem health strip: every listed site in one proportional bar. Segments do not
-   * overlap: sites that declare a bridge, other reachable sites, blocked (no CORS or HTTP
-   * error), invalid manifests. These are snapshot facts, and each legend item filters the
+   * overlap: readable bridge sites, other readable sites, No CORS, blocked and invalid
+   * manifests. These are snapshot facts, and each legend item filters the
    * list. Beside the bar, the 3-Origin Suite (the primary action, which calls bridges live) and
    * a live audit of a random site; below, the most-declared actions, each a filter.
    */
   static renderHealth(summary) {
     const entries = BeaconUI.registry.entries;
-    const tierOf = (e) => snapshotTier(e);
-    const blockedTiers = ["cors-missing", "unreachable"];
+    const readable = entries.filter((entry) => READABLE_TIERS.includes(snapshotTier(entry)));
+    const bridges = readable.filter((entry) => entry.snapshot?.bridgeShares).length;
+    const issues = ISSUE_SEGMENTS.map(({ tier, ...segment }) => ({
+      ...segment,
+      n: summary.tiers[tier] || 0,
+      apply: () => BeaconUI.setHealthFilter({ tiers: [tier] }),
+    }));
     const segments = [
-      { key: "callable", label: "Bridge declared", n: entries.filter((e) => e.snapshot?.bridgeShares).length, hint: BRIDGE_DECLARED, apply: () => BeaconUI.setHealthFilter({ callable: true }) },
-      { key: "reachable", label: "Reachable only", n: entries.filter((e) => !e.snapshot?.bridgeShares && ["reachable", "local-peer"].includes(tierOf(e))).length, hint: "Manifest readable cross-origin; the snapshot found no bridge with an actions module", apply: () => BeaconUI.setHealthFilter({ tiers: ["reachable"] }) },
-      { key: "blocked", label: "Blocked", n: entries.filter((e) => !e.snapshot?.bridgeShares && blockedTiers.includes(tierOf(e))).length, hint: "No CORS header, or an HTTP error", apply: () => BeaconUI.setHealthFilter({ tiers: blockedTiers }) },
-      { key: "invalid", label: "Invalid JSON", n: entries.filter((e) => !e.snapshot?.bridgeShares && tierOf(e) === "invalid").length, hint: "agent-manifest.json is not valid JSON", apply: () => BeaconUI.setHealthFilter({ tiers: ["invalid"] }) },
+      { key: "callable", label: "Bridge declared", n: bridges, hint: "Readable sites that declare a bridge with an actions module", apply: () => BeaconUI.setHealthFilter({ tiers: READABLE_TIERS, callable: true }) },
+      { key: "reachable", label: "Reachable only", n: readable.length - bridges, hint: "Readable sites without a bridge with an actions module", apply: () => BeaconUI.setHealthFilter({ tiers: READABLE_TIERS, callable: false }) },
+      ...issues,
     ];
     const total = entries.length || 1;
     const reachable = summary.tiers.reachable || 0;
-    const auditable = entries.filter((e) => tierOf(e) === "reachable" && e.snapshot.bridgeShares).length;
-    const bad = entries.filter((e) => [...blockedTiers, "invalid"].includes(tierOf(e))).length;
+    const auditable = readable.filter((e) => !e.local && e.snapshot?.bridgeShares).length;
+    const issueCount = issues.reduce((sum, issue) => sum + issue.n, 0);
+    const issueBreakdown = issues.map((issue) => `${issue.n} ${issue.label}`).join(" · ");
     const census = ecosystemCensus(entries);
     const closedTotal = entries.filter((e) => e.snapshot?.peerPolicy === "closed").length;
     const pct = (n) => `${((n / total) * 100).toFixed(1)}%`;
-    const stat = (n, label, tone, title, ratio = null, color = null) => h("div", { class: `kpi ${tone}`, title },
-      ratio !== null ? miniDonut(ratio, color) : null,
+    const stat = (n, label, tone, title, color) => h("div", { class: `kpi ${tone}`, title },
+      miniDonut(n / total, color),
       h("span", { class: "kpi-stack" }, h("span", { class: "kpi-n mono" }, String(n)), h("span", { class: "kpi-label" }, label)));
     const top = topDeclaredActions(entries);
     const exportCensus = () => {
@@ -405,8 +455,8 @@ export class BeaconUI {
     };
     $("#dir-health").replaceChildren(
       h("div", { class: "kpis" },
-        stat(reachable, "Reachable", "tone-reach", `${pct(reachable)} CORS-reachable`, reachable / total, "#1d4ed8"),
-        stat(summary.callableByPeers, "Bridge", "tone-good", `${BRIDGE_DECLARED}.`, summary.callableByPeers / total, "#047857"),
+        stat(reachable, "Reachable", "tone-reach", `${pct(reachable)} CORS-reachable`, "#1d4ed8"),
+        stat(bridges, "Bridge", "tone-good", "Readable sites that declare a bridge with an actions module", "#047857"),
         h("button", {
           type: "button",
           class: "kpi kpi-btn tone-policy",
@@ -415,7 +465,7 @@ export class BeaconUI {
           title: `${closedTotal} indexed sites (${census.policies.closed} of ${census.tiers.reachable} official reachable) declare peer_policy.mode: "closed". Click to filter.`,
           on: { click: () => BeaconUI.setHealthFilter({ closedPolicy: true }) },
         }, miniDonut(closedTotal / total, "#111827"), h("span", { class: "kpi-stack" }, h("span", { class: "kpi-n mono" }, String(closedTotal)), h("span", { class: "kpi-label" }, "Closed policy"))),
-        stat(bad, "Blocked", "tone-bad", `${bad} blocked or invalid manifests`),
+        stat(issueCount, "Issues", "tone-bad", issueBreakdown, "#b91c1c"),
       ),
       h("div", { class: "bar-row" },
         h("div", { class: "seg-bar", role: "img", "aria-label": segments.map((s) => `${s.n} ${s.label}`).join(", ") },
@@ -451,7 +501,7 @@ export class BeaconUI {
 
   /** Clear every directory filter, apply `next`, and bring the controls in step. */
   static resetFilters(next = {}) {
-    Object.assign(BeaconUI.filters, { query: "", capability: "", action: "", tiers: new Set(), category: "", callable: false, closedPolicy: false }, next);
+    Object.assign(BeaconUI.filters, { query: "", capability: "", action: "", tiers: new Set(), category: "", callable: null, closedPolicy: false }, next);
     $("#dir-query").value = BeaconUI.filters.query;
     $("#dir-capability").value = BeaconUI.filters.capability;
     $("#dir-callable").checked = Boolean(BeaconUI.filters.callable);
@@ -482,14 +532,14 @@ export class BeaconUI {
   }
 
   /** Set the snapshot, callable and peer-policy filters from the health strip, and sync the checkboxes. */
-  static setHealthFilter({ tiers = [], callable = false, closedPolicy = false }) {
+  static setHealthFilter({ tiers = [], callable = null, closedPolicy = false }) {
     const f = BeaconUI.filters;
     const same = f.callable === callable && f.closedPolicy === closedPolicy && f.tiers.size === tiers.length && tiers.every((t) => f.tiers.has(t));
     f.tiers = new Set(same ? [] : tiers);
-    f.callable = same ? false : callable;
+    f.callable = same ? null : callable;
     f.closedPolicy = same ? false : closedPolicy;
     for (const box of document.querySelectorAll("#dir-tiers input")) box.checked = f.tiers.has(box.value);
-    $("#dir-callable").checked = f.callable;
+    $("#dir-callable").checked = f.callable === true;
     $("#dir-closed").checked = f.closedPolicy;
     BeaconUI.renderList();
   }
@@ -509,7 +559,7 @@ export class BeaconUI {
       const snap = e.snapshot || {};
       if (f.category && e.category !== f.category) return false;
       if (f.tiers.size && !f.tiers.has(snapshotTier(e))) return false;
-      if (f.callable && snap.bridgeShares !== true) return false;
+      if (f.callable !== null && (snap.bridgeShares === true) !== f.callable) return false;
       if (f.closedPolicy && snap.peerPolicy !== "closed") return false;
       if (f.action) { if (!declaresAction(e, f.action)) return false; }
       else if (cap && !(snap.agentTools || []).some((t) => t.toLowerCase().includes(cap))) return false;
@@ -1084,7 +1134,7 @@ export class BeaconUI {
         embedSlot.replaceChildren(
           h("div", { class: "embed-preview-head" },
             h("span", { class: "small muted" }, "Drop-in Shadow DOM component (0 dependencies · Web Crypto ECDSA P-256)"),
-            h("a", { class: "mono small", href: "packages/beacongrid-passport/beacongrid-passport.js", target: "_blank", rel: "noopener" }, "beacongrid-passport.js")),
+            h("a", { class: "mono small", href: "lib/beacongrid-passport.js", target: "_blank", rel: "noopener" }, "beacongrid-passport.js")),
           widget,
           h("pre", { class: "code embed-code", tabindex: "0" }, snippet),
         );

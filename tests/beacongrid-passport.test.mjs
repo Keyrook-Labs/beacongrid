@@ -27,10 +27,11 @@ function mockFetch(files) {
   };
 }
 
-test("packages/beacongrid-passport/beacongrid-passport.js matches site/lib/beacongrid-passport.js byte-for-byte", async () => {
+test("the source, local preview and both published paths ship the same passport bundle", async () => {
   const pkg = await readFile(path.join(ROOT, "packages/beacongrid-passport/beacongrid-passport.js"));
-  const vendored = await readFile(path.join(ROOT, "site/lib/beacongrid-passport.js"));
-  assert.ok(pkg.equals(vendored), "site/lib/beacongrid-passport.js must match packages/beacongrid-passport/beacongrid-passport.js");
+  for (const rel of ["site/lib", "docs/lib", "docs/packages/beacongrid-passport"]) {
+    assert.ok(pkg.equals(await readFile(path.join(ROOT, rel, "beacongrid-passport.js"))), rel);
+  }
   assert.equal(COMPONENT_VERSION, "1.2.0");
 });
 
@@ -136,7 +137,7 @@ test("embedSnippet produces a safe two-line HTML snippet escaping quotes and ang
   const html = embedSnippet({ base: "https://keyrook-labs.github.io/portdesk/" });
   assert.equal(
     html,
-    `<script type="module" src="https://keyrook-labs.github.io/beacongrid/packages/beacongrid-passport/beacongrid-passport.js"></script>\n<beacongrid-passport src="https://keyrook-labs.github.io/portdesk/"></beacongrid-passport>`,
+    `<script type="module" src="https://keyrook-labs.github.io/beacongrid/lib/beacongrid-passport.js"></script>\n<beacongrid-passport src="https://keyrook-labs.github.io/portdesk/"></beacongrid-passport>`,
   );
   const hostile = embedSnippet({ base: 'https://a.example/" onmouseover="alert(1)' });
   assert.doesNotMatch(hostile, /" onmouseover=/);

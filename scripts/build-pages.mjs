@@ -2,6 +2,7 @@
 //   docs/index.html                        BeaconGrid
 //   docs/demo-shop/index.html              Fieldcraft Optical
 //   docs/packages/agentify-dom/            the library and its README
+//   docs/lib/beacongrid-passport.js        the live preview and embed module copied from site/lib/
 //   docs/.nojekyll                         so .well-known/ is published
 //
 // With neither variable set, it builds the published copy (paths.mjs HOSTED): BeaconGrid's
@@ -139,7 +140,7 @@ for (const site of docsSites) {
 if (failed) process.exit(1);
 for (const site of docsSites) await signSite(site, { previous: site.keepCurrentAttestation ? previousAttestation : null });
 
-console.log(`\nWrote ${path.relative(ROOT, DOCS)}/: BeaconGrid at index.html, agentify-dom at packages/agentify-dom/.`);
+console.log(`\nWrote ${path.relative(ROOT, DOCS)}/: BeaconGrid at index.html, agentify-dom at packages/agentify-dom/, and the passport embed at lib/beacongrid-passport.js.`);
 console.log(beaconGridOnly ? "Kept both demo-shop trees." : "Built Fieldcraft Optical at docs/demo-shop/.");
 if (partnerTarget) console.log(`Partner tool points at ${partnerTarget.href}.`);
 if (pagesUrl) console.log(`README badges and ?probe= permalinks use ${pagesUrl.href}.`);
