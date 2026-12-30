@@ -1,7 +1,7 @@
 // BeaconGrid's page UI: the directory, the verifier report, the ledger, the agentify-dom
 // playground and the walkthrough. Every value read from another site goes into the page
 // through textContent, never as HTML.
-import { CATEGORIES, SNAPSHOT_TIERS, TrustLedger, declaresAction, entryView, localPeerBase, pickReachablePeer, rank, snapshotTier, topDeclaredActions } from "./registry-core.js";
+import { CATEGORIES, SNAPSHOT_TIERS, TrustLedger, declaresAction, ecosystemCensus, entryView, formatCensusMarkdown, localPeerBase, pickReachablePeer, rank, snapshotTier, topDeclaredActions } from "./registry-core.js";
 import { DIRECTORY_META, FEATURED_META } from "./directory-data.js";
 import { browserBridgeCall, publisherKey } from "./verifier.js";
 import { STEPS, journeySteps } from "./journey.js";
@@ -145,7 +145,7 @@ export function sampleArgs(schema) {
 
 export class BeaconUI {
   /** `action` is an exact declared-action name, set by a capability chip. */
-  static filters = { query: "", capability: "", action: "", tiers: new Set(), category: "", callable: false };
+  static filters = { query: "", capability: "", action: "", tiers: new Set(), category: "", callable: false, closedPolicy: false };
   static selectedId = null;
   static reportBase = null;
   static previews = new Map();
@@ -320,6 +320,7 @@ export class BeaconUI {
     $("#dir-compare").addEventListener("click", () => BeaconUI.runPreset(PRESETS[0].id));
     $("#dir-capability").addEventListener("input", typed);
     $("#dir-callable").addEventListener("change", (event) => { BeaconUI.filters.callable = event.target.checked; BeaconUI.renderList(); });
+    $("#dir-closed").addEventListener("change", (event) => { BeaconUI.filters.closedPolicy = event.target.checked; BeaconUI.renderList(); });
     $("#dir-source").replaceChildren("Source: ", h("a", { href: DIRECTORY_META.source }, "cognizant-ai-labs/agentic-web · agentic_websites.md"), ` · snapshot read from Node on ${DIRECTORY_META.snapshotAt.slice(0, 16).replace("T", " ")} UTC · Probe live re-checks from your browser.`);
     BeaconUI.renderHealth(summary);
     BeaconUI.renderList();
@@ -347,13 +348,27 @@ export class BeaconUI {
     const reachable = summary.tiers.reachable || 0;
     const auditable = entries.filter((e) => tierOf(e) === "reachable" && e.snapshot.bridgeShares).length;
     const bad = entries.filter((e) => [...blockedTiers, "invalid"].includes(tierOf(e))).length;
+    const census = ecosystemCensus(entries);
+    const closedTotal = entries.filter((e) => e.snapshot?.peerPolicy === "closed").length;
     const pct = (n) => `${((n / total) * 100).toFixed(1)}%`;
     const stat = (n, label, tone, title) => h("div", { class: `kpi ${tone}`, title }, h("span", { class: "kpi-n mono" }, String(n)), h("span", { class: "kpi-label" }, label));
     const top = topDeclaredActions(entries);
+    const exportCensus = () => {
+      const date = (DIRECTORY_META.snapshotAt || "").slice(0, 10) || "snapshot";
+      BeaconUI.download(`beacongrid-oaw-census-${date}.md`, formatCensusMarkdown(census), "text/markdown;charset=utf-8");
+    };
     $("#dir-health").replaceChildren(
       h("div", { class: "kpis" },
         stat(reachable, "CORS-reachable", "tone-reach"),
         stat(summary.callableByPeers, "Bridge declared", "tone-good", `${BRIDGE_DECLARED}.`),
+        h("button", {
+          type: "button",
+          class: "kpi kpi-btn tone-policy",
+          id: "kpi-closed-policy",
+          "aria-pressed": "false",
+          title: `${closedTotal} indexed sites (${census.policies.closed} of ${census.tiers.reachable} official reachable) declare peer_policy.mode: "closed". Click to filter.`,
+          on: { click: () => BeaconUI.setHealthFilter({ closedPolicy: true }) },
+        }, h("span", { class: "kpi-n mono" }, String(closedTotal)), h("span", { class: "kpi-label" }, "Closed policy")),
         stat(bad, "Blocked or invalid", "tone-bad"),
       ),
       h("div", { class: "bar-row" },
@@ -368,7 +383,10 @@ export class BeaconUI {
       h("div", { class: "caps", role: "group", "aria-labelledby": "caps-title" },
         h("div", { class: "caps-head" },
           h("span", { id: "caps-title", class: "caps-title", title: `Counted from each of the ${entries.length} listed sites' declared actions in the snapshot` }, `Most-declared actions across ${entries.length} sites`),
-          h("span", { class: "kpi-note muted" }, `${entries.filter((e) => !e.local).length} sites probed from Node · ${DIRECTORY_META.snapshotAt.slice(0, 10)}`),
+          h("span", { class: "caps-meta" },
+            h("span", { class: "kpi-note muted" }, `${entries.filter((e) => !e.local).length} probed · ${DIRECTORY_META.snapshotAt.slice(0, 10)}`),
+            h("button", { type: "button", class: "link census-export", id: "dir-export-census", title: `Download a Markdown Ecosystem Security Census for all ${census.sampleCount} official sites (reachability, peer_policy hygiene, bridges, top actions)`, on: { click: exportCensus } }, "Export Census (.md)"),
+          ),
         ),
         h("div", { class: "caps-grid" }, top.map(({ name, sites }) => h("button", { type: "button", class: "cap", "data-action": name, "aria-pressed": "false", "aria-label": `${name}: ${sites} sites`, title: `Show the ${sites} sites that declare ${name}`, on: { click: () => BeaconUI.filterByAction(name) } },
           h("span", { class: "cap-name mono" }, name),
@@ -387,10 +405,11 @@ export class BeaconUI {
 
   /** Clear every directory filter, apply `next`, and bring the controls in step. */
   static resetFilters(next = {}) {
-    Object.assign(BeaconUI.filters, { query: "", capability: "", action: "", tiers: new Set(), category: "", callable: false }, next);
+    Object.assign(BeaconUI.filters, { query: "", capability: "", action: "", tiers: new Set(), category: "", callable: false, closedPolicy: false }, next);
     $("#dir-query").value = BeaconUI.filters.query;
     $("#dir-capability").value = BeaconUI.filters.capability;
-    $("#dir-callable").checked = false;
+    $("#dir-callable").checked = Boolean(BeaconUI.filters.callable);
+    $("#dir-closed").checked = Boolean(BeaconUI.filters.closedPolicy);
     for (const box of document.querySelectorAll("#dir-tiers input")) box.checked = false;
     BeaconUI.setCategory(BeaconUI.filters.category);
   }
@@ -416,14 +435,16 @@ export class BeaconUI {
     }
   }
 
-  /** Set the snapshot and callable filters from the health strip, and sync the checkboxes. */
-  static setHealthFilter({ tiers = [], callable = false }) {
+  /** Set the snapshot, callable and peer-policy filters from the health strip, and sync the checkboxes. */
+  static setHealthFilter({ tiers = [], callable = false, closedPolicy = false }) {
     const f = BeaconUI.filters;
-    const same = f.callable === callable && f.tiers.size === tiers.length && tiers.every((t) => f.tiers.has(t));
+    const same = f.callable === callable && f.closedPolicy === closedPolicy && f.tiers.size === tiers.length && tiers.every((t) => f.tiers.has(t));
     f.tiers = new Set(same ? [] : tiers);
     f.callable = same ? false : callable;
+    f.closedPolicy = same ? false : closedPolicy;
     for (const box of document.querySelectorAll("#dir-tiers input")) box.checked = f.tiers.has(box.value);
     $("#dir-callable").checked = f.callable;
+    $("#dir-closed").checked = f.closedPolicy;
     BeaconUI.renderList();
   }
 
@@ -443,6 +464,7 @@ export class BeaconUI {
       if (f.category && e.category !== f.category) return false;
       if (f.tiers.size && !f.tiers.has(snapshotTier(e))) return false;
       if (f.callable && snap.bridgeShares !== true) return false;
+      if (f.closedPolicy && snap.peerPolicy !== "closed") return false;
       if (f.action) { if (!declaresAction(e, f.action)) return false; }
       else if (cap && !(snap.agentTools || []).some((t) => t.toLowerCase().includes(cap))) return false;
       const hay = `${e.name} ${e.description} ${e.category} ${e.url} ${(snap.agentTools || []).join(" ")}`.toLowerCase();
@@ -454,6 +476,7 @@ export class BeaconUI {
     const entries = BeaconUI.filterAll();
     $("#dir-count").textContent = `${entries.length} of ${BeaconUI.registry.entries.length}`;
     for (const chip of document.querySelectorAll("#dir-health .cap")) chip.setAttribute("aria-pressed", String(chip.dataset.action === BeaconUI.filters.action));
+    $("#kpi-closed-policy")?.setAttribute("aria-pressed", String(BeaconUI.filters.closedPolicy));
     const rows = entries.map((e) => {
       const tier = snapshotTier(e);
       const tools = e.snapshot?.agentTools?.length || 0;
@@ -1064,13 +1087,13 @@ export class BeaconUI {
   static partnerMatrix(mesh) {
     const status = { reachable: "Reachable", "cors-blocked": "CORS-blocked", unreachable: "Unreachable" };
     const tone = { reachable: "ok", "cors-blocked": "tier-cors-blocked", unreachable: "bad" };
-    const reciprocity = { mutual: "Mutual", "one-way": "One-way", unknown: "Unknown" };
+    const reciprocity = { mutual: "Mutual", provider: "Provider (closed)", "one-way": "One-way", unknown: "Unknown" };
     const rows = mesh.edges.map((edge) => h("tr", {},
       h("th", { scope: "row", class: "mono", title: edge.toUrl }, edge.toOrigin,
         edge.manifestName ? h("span", { class: "mesh-peer-name" }, edge.manifestName) : null),
       h("td", { title: edge.reason }, badge(tone[edge.status], status[edge.status])),
       h("td", { class: "mesh-policy" }, edge.peerPolicy || "—"),
-      h("td", { class: edge.reciprocity === "mutual" ? "ok-text" : "muted" }, reciprocity[edge.reciprocity]),
+      h("td", { class: edge.reciprocity === "mutual" || edge.reciprocity === "provider" ? "ok-text" : "muted", title: edge.reciprocity === "provider" ? "Closed peer policy (allowed_peers: []) with declared action bridge — strict least privilege for a service peer." : null }, reciprocity[edge.reciprocity]),
       h("td", { class: edge.attested ? "ok-text" : "muted", title: edge.attested ? "Publisher signature, origin and manifest digest verified." : "No verified publisher attestation for the manifest." }, edge.attested ? "Verified" : "—"),
     ));
     return h("section", { "aria-labelledby": "mesh-title" },

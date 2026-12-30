@@ -139,7 +139,9 @@ async function probeEdge(origin, { url, kind }, fetchImpl, timeoutMs) {
   const manifest = file.value;
   const [links, signed] = await Promise.all(["links.json", "attestation.json"].map((path) => fetchJson(new URL(path, base), fetchImpl, timeoutMs)));
   const reverse = [...list(manifest.allowed_peers), ...linkTargets(links.value)].some((value) => peerUrl(value)?.origin === origin);
-  const reciprocity = reverse ? "mutual" : links.kind === "ok" || links.status === 404 || links.status === 410 ? "one-way" : "unknown";
+  const peerPolicy = typeof manifest.peer_policy?.mode === "string" ? manifest.peer_policy.mode : "undeclared";
+  const isClosedProvider = !reverse && peerPolicy === "closed" && list(manifest.allowed_peers).length === 0 && typeof manifest.actions?.bridge === "string" && Boolean(manifest.actions.bridge.trim());
+  const reciprocity = reverse ? "mutual" : isClosedProvider ? "provider" : links.kind === "ok" || links.status === 404 || links.status === 410 ? "one-way" : "unknown";
   let attested = false;
   if (list(signed.value?.origins).includes(url.origin)) {
     try {
@@ -148,7 +150,8 @@ async function probeEdge(origin, { url, kind }, fetchImpl, timeoutMs) {
     } catch {}
   }
   const name = manifest.brand || manifest.networks?.[0]?.name || manifest.name;
-  return { ...edge, status: "reachable", peerPolicy: typeof manifest.peer_policy?.mode === "string" ? manifest.peer_policy.mode : "undeclared", reciprocity, attested, manifestName: typeof name === "string" ? name.slice(0, 80) : null, reason: "Read agent-manifest.json." };
+  const reason = isClosedProvider ? "Closed read-only service peer (allowed_peers: [], action bridge declared)." : "Read agent-manifest.json.";
+  return { ...edge, status: "reachable", peerPolicy, reciprocity, attested, manifestName: typeof name === "string" ? name.slice(0, 80) : null, reason };
 }
 
 /** Probe up to eight declared peer origins, preferring specific network URLs. */
@@ -173,11 +176,19 @@ export async function probePartnerMesh(passport, { fetch: fetchImpl = globalThis
   const totalPeers = edges.length;
   const reachableCount = edges.filter((edge) => edge.status === "reachable").length;
   const mutualCount = edges.filter((edge) => edge.reciprocity === "mutual").length;
-  const verdict = !totalPeers ? "no-peers" : !reachableCount ? "unreachable" : reachableCount < totalPeers ? "partial" : mutualCount === totalPeers ? "mutual" : "reachable";
-  return { origin, peerPolicy, integrity, totalPeers, reachableCount, mutualCount, edges, verdict };
+  const providerCount = edges.filter((edge) => edge.reciprocity === "provider").length;
+  const verdict = !totalPeers ? "no-peers" : !reachableCount ? "unreachable" : reachableCount < totalPeers ? "partial" : mutualCount === totalPeers ? "mutual" : (mutualCount + providerCount) === totalPeers ? "verified" : "reachable";
+  return { origin, peerPolicy, integrity, totalPeers, reachableCount, mutualCount, providerCount, edges, verdict };
 }
 
-/** The matrix's badge text. A readable manifest and a reciprocal declaration are separate counts. */
+/** The matrix's badge text. A readable manifest, mutual links and closed read-only providers are reported separately. */
 export function formatMeshSummary(mesh) {
-  return mesh.totalPeers ? `${mesh.reachableCount}/${mesh.totalPeers} reachable · ${mesh.mutualCount} mutual` : "No declared partners";
+  if (!mesh.totalPeers) return "No declared partners";
+  const providers = mesh.providerCount || 0;
+  if (providers > 0) {
+    return mesh.mutualCount > 0
+      ? `${mesh.reachableCount}/${mesh.totalPeers} reachable · ${mesh.mutualCount} mutual · ${providers} provider`
+      : `${mesh.reachableCount}/${mesh.totalPeers} reachable · ${providers} read-only provider${providers === 1 ? "" : "s"}`;
+  }
+  return `${mesh.reachableCount}/${mesh.totalPeers} reachable · ${mesh.mutualCount} mutual`;
 }

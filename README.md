@@ -23,6 +23,13 @@ Below BeaconGrid's tabs, a four-step **trust workflow** ribbon (select peer → 
 probe → test-call bridge → pin signed receipt) shows where the focused peer stands and jumps to
 each step. It steps aside while two peers are compared.
 
+## What's new in v2.7.0
+
+- **438-Site Ecosystem Security Observatory & Exportable Census.** The Directory health strip now exposes a live clickable **Closed policy** filter (`peer_policy.mode: "closed"`, synced with the sidebar toggle) and a 1-click **Export Census (.md)** report summarizing CORS reachability, bridge adoption, read-only service providers, `peer_policy` hygiene, top 10 declared actions, and category distribution across all 438 official sites with zero external requests.
+- **Least-Privilege Read-Only Provider Classification in Partner Mesh.** `probePartnerMesh()` distinguishes closed read-only service providers (`peer_policy.mode: "closed"`, `allowed_peers: []`, declared action bridge — such as Fieldcraft Optical or HarborQuote) from asymmetric one-way links, reporting **`Provider (closed)`** and a `verified` mesh verdict instead of penalizing least-privilege peers as `0 mutual`.
+
+![BeaconGrid v2.7.0 Ecosystem Security Observatory with 438-site Closed policy filter, Export Census (.md), and least-privilege Provider (closed) classification in the Partner Mesh Matrix](docs_dev/screenshot-observatory-v27.png)
+
 ## What's new in v2.6.0
 
 - **Partner Mesh Verifier.** Each live Trust Passport checks the front man, unique agent names, tool references, and delegated partner labels and allowlists (upstream PRs `#417`, `#419`, `#421`, `#487`). Select **Verify Partner Mesh** to check up to eight declared origins for reachability, CORS, reciprocity, peer policy, and manifest attestation.

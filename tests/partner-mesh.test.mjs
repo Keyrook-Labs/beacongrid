@@ -133,11 +133,30 @@ test("mesh caps requests at eight peers and times out even when fetch or the res
   assert.equal(formatMeshSummary(await probePartnerMesh({ origin: ORIGIN, allowedPeers: [ORIGIN] }, { fetch })), "No declared partners");
 });
 
-test("the live Verifier passport carries the graph check and declared Fieldcraft edge into the mesh", async () => {
+test("the live Verifier passport carries the graph check and classifies closed read-only Fieldcraft Optical as a verified service provider", async () => {
   const fetch = fakeFetch();
   const passport = await probeSite(BEACONGRID, { fetch, bridgeProbe: fieldcraftBridge });
   assert.equal(passport.integrity.ok, true);
   assert.deepEqual(passport.links.networks, { beacongrid: {} });
   const mesh = await probePartnerMesh(passport, { fetch });
-  assert.deepEqual(mesh.edges.map((edge) => [edge.toOrigin, edge.status, edge.reciprocity, edge.attested]), [[new URL(FIELDCRAFT).origin, "reachable", "one-way", true]]);
+  assert.equal(mesh.providerCount, 1);
+  assert.equal(mesh.mutualCount, 0);
+  assert.equal(mesh.verdict, "verified");
+  assert.equal(formatMeshSummary(mesh), "1/1 reachable · 1 read-only provider");
+  assert.deepEqual(mesh.edges.map((edge) => [edge.toOrigin, edge.status, edge.reciprocity, edge.attested]), [[new URL(FIELDCRAFT).origin, "reachable", "provider", true]]);
+});
+
+test("mesh combines mutual peers and closed read-only providers into a verified summary", async () => {
+  const mutual = "https://mutual.example";
+  const provider = "https://provider.example";
+  const fetch = async (url) => {
+    if (url === `${mutual}/agent-manifest.json`) return Response.json({ brand: "Mutual Peer", peer_policy: { mode: "closed" }, allowed_peers: [ORIGIN] });
+    if (url === `${provider}/agent-manifest.json`) return Response.json({ brand: "Provider Peer", peer_policy: { mode: "closed" }, allowed_peers: [], actions: { bridge: "./bridge/action-bridge.html" } });
+    return new Response(null, { status: 404 });
+  };
+  const mesh = await probePartnerMesh({ origin: ORIGIN, allowedPeers: [mutual, provider] }, { fetch });
+  assert.equal(mesh.mutualCount, 1);
+  assert.equal(mesh.providerCount, 1);
+  assert.equal(mesh.verdict, "verified");
+  assert.equal(formatMeshSummary(mesh), "2/2 reachable · 1 mutual · 1 provider");
 });
