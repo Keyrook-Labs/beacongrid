@@ -1,15 +1,33 @@
-# BeaconGrid
+# BeaconGrid v2.13.0
 
 > **Built by [Keyrook Labs](https://github.com/Keyrook-Labs)** · **Live Two-Origin HTTPS Demo:** [BeaconGrid Directory (`github.io`)](https://keyrook-labs.github.io/beacongrid/) ↔ [Fieldcraft Optical Peer (`pages.dev`)](https://fieldcraft-optical.pages.dev/) · [`agentify-dom.js`](https://keyrook-labs.github.io/beacongrid/packages/agentify-dom/agentify-dom.js) · **[30-Second Judge Fast-Path](JUDGE.md)**
 
-**A trust directory, live capability prober and drop-in `agentify-dom` bridge for the Open Agentic Web.**
+**A 473-site trust directory, live capability prober, and drop-in `agentify-dom` + `<beacongrid-passport>` toolkit for the Open Agentic Web (`267/267` tests PASS · Official Stage-1 `check_site.mjs` `PASS P1, P3, P4, P5, P6`).**
+
+## Visual Showcase
+
+| 473-Site Ecosystem Security Observatory (`Snapshot 2026-12-31`) | Dual-Row Weighted 11-Check Heatmap Diff (`Copy Diff .md`) |
+| :---: | :---: |
+| ![BeaconGrid 473-site Ecosystem Security Observatory with 4 KPI rings, category distribution histogram bars, and ceramic compare pills](docs_dev/screenshot-observatory-v211.png) | ![Live Compare: dual-row weighted 11-check heatmap diff strip with Copy Diff Markdown export](docs_dev/screenshot-compare-v212.png) |
+| Live census across **472 official OAW sites** (`452` reachable) + local peer Fieldcraft Optical, with 9 one-click live compare presets (PortDesk, HarborQuote, R7 Mesh, LandedGate, SymbioMesh, VeriMesh, Taught Elsewhere, FieldSense, ClearPort). | Proportional 11-check stacked heatmap strips highlight divergent security checks in crisp ink with 1-click Markdown diff export. |
+
+| Directed Partner Mesh Topology SVG | Live `<beacongrid-passport>` Shadow DOM Embed Preview |
+| :---: | :---: |
+| ![Directed Partner Mesh Topology SVG with ECDSA P-256 attestation and Copy Mesh / Export SVG](docs_dev/screenshot-mesh-topology-v28.png) | ![Live Shadow DOM <beacongrid-passport> v1.2 preview with ECDSA P-256 and BYOK Zero-Proxy Hygiene](docs_dev/screenshot-passport-embed-v29.png) |
+| Probes up to 8 declared peers into a color-coded SVG mesh graph (`MUTUAL ↔`, `PROVIDER →`, `ONE-WAY →`, `CORS BLOCK`). | Interactive zero-dependency Web Component verifying ECDSA P-256 + BYOK key hygiene in 2 lines of HTML. |
+
+## What's new in v2.11.0–v2.13.0
+
+- **473-Site Ecosystem Security Observatory (`2026-12-31` Live Census).** Refreshed `site/directory-data.js` against the latest `cognizant-ai-labs/agentic-web` main (`472` official sites, `452` reachable + local peer `Fieldcraft Optical`), indexing all newly merged Dec 30–31 meshes (`ClearPort`, `TariffBeacon`, `TariffBridge`, `FieldSense`, `SymbioMesh`, `VeriMesh`, `Taught Elsewhere`, `CareMesh`, `Same Truck`, `OpenList`) alongside 9 one-click live compare pills and proportional Category Distribution Histogram Bars.
+- **Dual-Row Weighted 11-Check Visual Diff Strip & `Copy Diff (.md)`.** Side-by-side peer comparisons render stacked proportional 11-check heatmap strips (`width` proportional to check weight, divergent checks outlined in crisp ink) plus `comparisonToMarkdown()` 1-click export.
+- **Interactive `<beacongrid-passport>` Shadow DOM Preview.** Test the 2-line drop-in Web Component live right on the `agentify-dom` tab with real Web Crypto ECDSA P-256 + BYOK zero-proxy hygiene checks.
 
 BeaconGrid answers three of the Open Agentic Web Challenge's inspiration prompts with one
 working system:
 
 | Prompt | What BeaconGrid ships |
 | --- | --- |
-| A directory or discovery agent that lets agents find each other | A directory of all **438 sites** in the official [`agentic_websites.md`](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/agentic_websites.md) (snapshot 2026-12-30, 418 reachable, including our own four merged entries from [PR #481](https://github.com/cognizant-ai-labs/agentic-web/pull/481) and [PR #490 SymbioMesh](https://github.com/cognizant-ai-labs/agentic-web/pull/490)), searchable by words, declared action, category and "bridge declared", and **itself callable by other agentic sites** through its action bridge (`search_agent_directory`, `get_registry_state`, `callerOrigins: ["*"]`) |
+| A directory or discovery agent that lets agents find each other | A directory of all **472 sites** in the official [`agentic_websites.md`](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/agentic_websites.md) (snapshot 2026-12-31, 452 reachable, including our own four merged entries from [PR #481](https://github.com/cognizant-ai-labs/agentic-web/pull/481) and all Dec 30–31 merged meshes), searchable by words, declared action, category and "bridge declared", and **itself callable by other agentic sites** through its action bridge (`search_agent_directory`, `get_registry_state`, `callerOrigins: ["*"]`) |
 | A trust or identity component that lets agents verify who they're talking to | A browser-side prober that reads a site's public agent files, asks its action bridge what it shares, verifies an **ECDSA P-256 publisher attestation**, and scores a transparent **Trust Passport (0–100)** with a SHA-256 manifest pin; plus a signed, append-only **Trusted Peers Ledger** that [catches a changed publisher key](#key-continuity-and-the-key-swap-drill) on every later probe, and a [prompt-injection firewall](#prompt-injection-firewall-and-drill) between a peer's words and BeaconGrid's agent |
 | A reusable JavaScript library that turns any web page into an agent | [`packages/agentify-dom`](packages/agentify-dom/): 14,914 bytes, zero dependencies. `data-oaw-*` attributes or JS specs become runtime actions with schema, refusals, version and total guards, attestation signing and a scaffold that passes the official `build_network.mjs` with 0 errors and 0 warnings |
 

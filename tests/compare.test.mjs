@@ -73,7 +73,7 @@ test("names fall back from brand to host, and compare presets have the expected 
   assert.equal(siteName({ brand: null, networkName: null, base: "https://a.example:8443/x/" }), "a.example:8443");
   assert.equal(siteName({ brand: "Brand", base: "https://a.example/" }), "Brand");
   const urls = new Set([...DIRECTORY, ...FEATURED].map((e) => e.url));
-  for (const preset of PRESETS.filter(({ id }) => !["symbiomesh", "verimesh", "taught-elsewhere", "fieldsense", "clearport"].includes(id))) assert.ok(urls.has(preset.url), `${preset.url} is indexed`);
+  for (const preset of PRESETS) assert.ok(urls.has(preset.url), `${preset.url} is indexed`);
   assert.deepEqual(PRESETS.slice(0, 2).map((p) => p.label), ["Compare PortDesk vs Fieldcraft", "Compare HarborQuote vs Fieldcraft"]);
   assert.deepEqual(PRESETS.map((p) => p.id), ["portdesk", "harborquote", "r7", "landedgate", "symbiomesh", "verimesh", "taught-elsewhere", "fieldsense", "clearport"]);
   assert.deepEqual(PRESETS.at(-1), { id: "clearport", name: "ClearPort Customs Desk", url: "https://clearport-customs-desk.pinnaclefi-app.workers.dev/", label: "Compare ClearPort vs Fieldcraft" });
