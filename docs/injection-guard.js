@@ -165,8 +165,37 @@ function guardString(value, report) {
 }
 
 /**
- * Pass a tool result through the firewall. Every string value is inspected; clean ones come
- * back as they were, so digests, URLs and versions are untouched.
+ * A property name, inspected like any string. A hostile one becomes its quoted envelope; one
+ * with invisible characters shows them as ⟨U+200B⟩, so it stays distinct from the name it
+ * imitates instead of silently turning into it.
+ */
+function guardKey(key, report) {
+  const found = inspectText(key);
+  report.strings++;
+  report.invisibleCharacters += found.invisible;
+  report.lookalikeLetters += found.lookalikes;
+  report.directives.push(...found.directives);
+  if (found.directives.length) return envelope(found.safe);
+  if (found.invisible) return revealInvisible(key.slice(0, MAX_TEXT)) + (found.truncated ? ` [cut: ${found.truncated} more characters]` : "");
+  return found.truncated ? found.clean : key;
+}
+
+/** An object with its names and values guarded. A renamed key never replaces a kept one. */
+function guardObject(object, walk, report) {
+  const entries = Object.entries(object).map(([key, item]) => [key, guardKey(key, report), item]);
+  const taken = new Set(entries.filter(([key, name]) => key === name).map(([key]) => key));
+  return Object.fromEntries(entries.map(([key, name, item]) => {
+    if (key !== name) {
+      while (taken.has(name)) name += " [duplicate key]";
+      taken.add(name);
+    }
+    return [name, walk(item)];
+  }));
+}
+
+/**
+ * Pass a tool result through the firewall. Every string value and property name is
+ * inspected; clean ones come back as they were, so digests, URLs and versions are untouched.
  *
  * :return: {result, report: {strings, directives, invisibleCharacters, lookalikeLetters}}.
  *   A result that needed cleaning also carries result.injectionFirewall, telling the model.
@@ -176,7 +205,7 @@ export function guardResult(value) {
   const walk = (v) => {
     if (typeof v === "string") return guardString(v, report);
     if (Array.isArray(v)) return v.map(walk);
-    return v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([key, item]) => [key, walk(item)])) : v;
+    return v && typeof v === "object" ? guardObject(v, walk, report) : v;
   };
   const result = walk(value);
   if ((report.directives.length || report.invisibleCharacters) && result && typeof result === "object" && !Array.isArray(result)) {
@@ -189,13 +218,39 @@ export function guardResult(value) {
   return { result, report };
 }
 
+export const MAX_SCHEMA_STRINGS = 64;
+const SCHEMA_NAMES = new Set(["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"]);
+const SCHEMA_PLUMBING = new Set(["type", "format", "$schema", "$ref", "$id", "additionalProperties", "required"]);
+
+/**
+ * The words inside a peer action's inputSchema: property names, descriptions, titles, enum
+ * values and defaults. The runtime hands this schema to the model as the tool's parameters,
+ * so its text is prompt text too. Bounded in depth and count.
+ */
+export function schemaStrings(schema) {
+  const out = [];
+  const walk = (node, depth, names) => {
+    if (out.length >= MAX_SCHEMA_STRINGS || depth > 8) return;
+    if (typeof node === "string") out.push(node);
+    else if (Array.isArray(node)) for (const item of node) walk(item, depth + 1, false);
+    else if (node && typeof node === "object") {
+      for (const [key, value] of Object.entries(node)) {
+        if (names) walk(key, depth, false);
+        if (names || !SCHEMA_PLUMBING.has(key)) walk(value, depth + 1, !names && SCHEMA_NAMES.has(key));
+      }
+    }
+  };
+  walk(schema, 0, false);
+  return out.slice(0, MAX_SCHEMA_STRINGS);
+}
+
 /** The strings a probed peer wrote itself that BeaconGrid shows or hands on. */
 export function peerStrings(passport) {
   const publisher = passport?.attestation?.publisher;
   return [
     passport?.brand, passport?.description, passport?.networkName, passport?.frontMan, publisher?.name, publisher?.contact,
     ...(passport?.agents || []), ...(passport?.declaredActions || []),
-    ...(passport?.bridge?.actions || []).flatMap((action) => [action.name, action.description]),
+    ...(passport?.bridge?.actions || []).flatMap((action) => [action.name, action.description, ...schemaStrings(action.inputSchema)]),
   ].filter((s) => typeof s === "string" && s);
 }
 

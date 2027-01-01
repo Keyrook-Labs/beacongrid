@@ -32,7 +32,7 @@ test("the source, local preview and both published paths ship the same passport 
   for (const rel of ["site/lib", "docs/lib", "docs/packages/beacongrid-passport"]) {
     assert.ok(pkg.equals(await readFile(path.join(ROOT, rel, "beacongrid-passport.js"))), rel);
   }
-  assert.equal(COMPONENT_VERSION, "1.2.0");
+  assert.equal(COMPONENT_VERSION, "1.2.1");
 });
 
 test("validateSrc accepts https:// and loopback http://, and refuses unsafe schemes and credentials", () => {
@@ -131,6 +131,62 @@ test("verifyPeers counts readable manifests, dedupes origins and bounds hanging 
   delete manifest.allowed_peers;
   const none = await inspectPassport(origin, { fetch: mockFetch({ "agent-manifest.json": JSON.stringify(manifest) }) });
   assert.equal(none.allowedPeers, 0);
+});
+
+test("v1.2.1 every read the embed makes omits cookies, referrer and redirects, and the network file stays on the checked origin", async () => {
+  const origin = "https://atlas.example";
+  const requested = [];
+  const files = (manifest) => async (url, init) => {
+    requested.push(url.href);
+    assert.deepEqual({ credentials: init.credentials, redirect: init.redirect, referrerPolicy: init.referrerPolicy }, { credentials: "omit", redirect: "error", referrerPolicy: "no-referrer" }, url.href);
+    assert.ok(init.signal instanceof AbortSignal, url.href);
+    return url.origin === origin ? mockFetch({ "agent-manifest.json": manifest, "atlas.network.json": JSON.stringify({ llm_config: { model_name: "m" }, tools: [{ name: "atlas_desk" }] }) })(url) : Response.json({});
+  };
+  const good = await inspectPassport(origin, { fetch: files(MANIFEST_JSON), verifyPeers: true, verifyNetwork: true });
+  assert.equal(good.networkGraph.ok, true);
+  assert.deepEqual(requested.sort(), [`${origin}/agent-manifest.json`, `${origin}/atlas.network.json`, `${origin}/attestation.json`, "https://blocked.example/agent-manifest.json", "https://readable.example/agent-manifest.json"]);
+
+  // A hostile manifest aims networks[0].hocon at the page that embeds the card.
+  for (const hocon of ["https://embedder.example/account/delete?confirm=1", "//embedder.example/x.json", "http://atlas.example/atlas.network.json"]) {
+    requested.length = 0;
+    const manifest = JSON.stringify({ ...JSON.parse(MANIFEST_JSON), networks: [{ name: "atlas", front_man: "atlas_desk", hocon }] });
+    const out = await inspectPassport(origin, { fetch: files(manifest), verifyNetwork: true });
+    assert.equal(out.networkGraph.ok, false, hocon);
+    assert.match(out.networkGraph.reason, /off-origin/, hocon);
+    assert.ok(requested.every((u) => u.startsWith(`${origin}/`)), `${hocon} → ${requested}`);
+  }
+});
+
+test("v1.2.1 a hung host, a cancelled check and a missing Web Crypto each end in a clear tier instead of VERIFYING forever", async () => {
+  const origin = "https://atlas.example";
+  const hang = () => new Promise(() => {}); // ignores its signal, as a broken polyfill might
+  const started = Date.now();
+  const slow = await inspectPassport(origin, { fetch: hang, timeoutMs: 30 });
+  assert.deepEqual([slow.ok, slow.tier, slow.label], [false, "timeout", "Timed Out"]);
+  assert.ok(Date.now() - started < 2000);
+
+  // A body that never finishes counts against the same budget.
+  const stalled = await inspectPassport(origin, { fetch: async () => ({ ok: true, status: 200, arrayBuffer: hang }), timeoutMs: 30 });
+  assert.equal(stalled.tier, "timeout");
+
+  const controller = new AbortController();
+  const pending = inspectPassport(origin, { fetch: hang, signal: controller.signal });
+  controller.abort();
+  assert.equal((await pending).tier, "blocked");
+
+  // A redirect is refused, and the reason says so.
+  const redirected = await inspectPassport(origin, { fetch: async (url, init) => { if (init.redirect === "error") throw new TypeError("Failed to fetch"); return Response.json({}); } });
+  assert.equal(redirected.tier, "blocked");
+  assert.match(redirected.reason, /redirects \(the passport follows none\)/);
+
+  const real = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+  Object.defineProperty(globalThis, "crypto", { value: {}, configurable: true });
+  try {
+    const insecure = await inspectPassport(origin, { fetch: async () => { throw new Error("must not fetch"); } });
+    assert.deepEqual([insecure.ok, insecure.tier, insecure.label], [false, "unsupported", "Needs HTTPS"]);
+  } finally {
+    Object.defineProperty(globalThis, "crypto", real);
+  }
 });
 
 test("embedSnippet produces a safe two-line HTML snippet escaping quotes and angle brackets", () => {

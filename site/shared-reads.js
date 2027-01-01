@@ -16,7 +16,7 @@ export const SHARED_SPECS = {
     effect: "read",
     availability: "bridge",
     callerOrigins: EVERY_SITE,
-    description: "Search BeaconGrid's directory of Open Agentic Websites (the official list plus BeaconGrid's own peers) by words, a declared action name, category, snapshot tier, or whether other sites can call its actions. Returns up to `limit` matches with network URLs, declared actions and snapshot status. Changes nothing. Snapshot facts are dated; use website_probe_agent_site for a live check.",
+    description: "Search BeaconGrid's directory of Open Agentic Websites (the official list plus BeaconGrid's own peers) by words, a declared action name, category, snapshot tier, or whether other sites can call its actions. Returns up to `limit` matches with network URLs, declared actions and snapshot status. Changes nothing. Snapshot facts are dated; BeaconGrid's own page probes a site live for a scored Trust Passport.",
     inputSchema: {
       type: "object",
       additionalProperties: false,

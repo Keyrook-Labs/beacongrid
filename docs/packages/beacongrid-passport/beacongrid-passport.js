@@ -9,7 +9,7 @@
 //
 // MIT License · Keyrook Labs · https://keyrook-labs.github.io/beacongrid/
 
-export const COMPONENT_VERSION = "1.2.0";
+export const COMPONENT_VERSION = "1.2.1";
 export const DEFAULT_HOME = "https://keyrook-labs.github.io/beacongrid/";
 const ATTESTATION_TYPE = "agentify-dom/attestation/v1";
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -17,6 +17,11 @@ const ECDSA = { name: "ECDSA", namedCurve: "P-256" };
 const SIG = { name: "ECDSA", hash: "SHA-256" };
 const MAX_PEERS = 8;
 const PEER_TIMEOUT_MS = 3500;
+export const FETCH_TIMEOUT_MS = 8000;
+// Every read the card makes on the embedding page: no cookies, no Referer naming the host
+// page, and no redirects, so a checked site can never bounce the visitor's browser elsewhere.
+export const SAFE_READ = Object.freeze({ credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", cache: "no-store" });
+const NO_GRAPH = Object.freeze({ ok: false, agentCount: 0, frontManValid: false, duplicateAgents: [], modelName: null });
 const SECRET_PATTERNS = [
   ["OpenAI key", /\bsk-(?:proj-)?[A-Za-z0-9_-]{32,}/],
   ["OpenRouter key", /\bsk-or-v1-[a-f0-9]{40,}/],
@@ -106,8 +111,40 @@ export function validateSrc(raw) {
   return { ok: true, base, origin: url.origin, https: url.protocol === "https:" };
 }
 
+/**
+ * Read one public file with SAFE_READ, bounded in time, body included.
+ *
+ * :param options: {signal: cancels the read, as a newer check or disconnect does; timeoutMs}.
+ * :return: {ok, status, bytes} or {ok: false, status: 0, timedOut, error}. Never throws.
+ */
+async function readPublic(fetchImpl, url, { signal, timeoutMs = FETCH_TIMEOUT_MS } = {}) {
+  const controller = new AbortController();
+  let timedOut = false;
+  const stop = () => controller.abort();
+  const timer = setTimeout(() => { timedOut = true; stop(); }, timeoutMs);
+  if (signal?.aborted) stop();
+  else signal?.addEventListener("abort", stop, { once: true });
+  // A fetch that ignores its signal still loses the race, so nothing waits on a hung host.
+  const aborted = new Promise((_, reject) => controller.signal.addEventListener("abort", () => reject(new DOMException(timedOut ? "Timed out" : "Cancelled", "AbortError")), { once: true }));
+  aborted.catch(() => {});
+  try {
+    const response = await Promise.race([fetchImpl(url, { ...SAFE_READ, signal: controller.signal }), aborted]);
+    if (!response.ok) return { ok: false, status: response.status };
+    return { ok: true, status: response.status, bytes: new Uint8Array(await Promise.race([response.arrayBuffer(), aborted])) };
+  } catch (error) {
+    return { ok: false, status: 0, timedOut, error };
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+  }
+}
+
+const parse = (file) => {
+  try { return JSON.parse(new TextDecoder().decode(file.bytes)); } catch { return undefined; }
+};
+
 /** Count readable peer manifests without loading their networks or bridges. */
-async function inspectPeers(allowed, origin, fetchImpl, timeoutMs = PEER_TIMEOUT_MS) {
+async function inspectPeers(allowed, origin, fetchImpl, timeoutMs = PEER_TIMEOUT_MS, signal = undefined) {
   const peers = new Map();
   for (const value of allowed) {
     if (typeof value !== "string") continue;
@@ -116,24 +153,8 @@ async function inspectPeers(allowed, origin, fetchImpl, timeoutMs = PEER_TIMEOUT
     if (peers.size === MAX_PEERS) break;
   }
   const checks = await Promise.all([...peers.values()].map(async (base) => {
-    const controller = new AbortController();
-    let timer;
-    const timeout = new Promise((resolve) => {
-      timer = setTimeout(() => { resolve(false); controller.abort(); }, timeoutMs);
-    });
-    const read = async () => {
-      try {
-        const response = await fetchImpl(new URL("agent-manifest.json", base), { credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", signal: controller.signal });
-        return response.ok && plain(await response.json());
-      } catch {
-        return false;
-      }
-    };
-    try {
-      return await Promise.race([read(), timeout]);
-    } finally {
-      clearTimeout(timer);
-    }
+    const file = await readPublic(fetchImpl, new URL("agent-manifest.json", base), { signal, timeoutMs });
+    return file.ok && plain(parse(file));
   }));
   return { total: checks.length, reachable: checks.filter(Boolean).length };
 }
@@ -166,14 +187,26 @@ export function checkKeyHygiene(manifest, manifestText, origin) {
   return { ok: issues.length === 0, byokOrigin, issues };
 }
 
-/** Optional lightweight network graph integrity probe (front_man, unique agents, model_name). */
-async function inspectNetworkGraph(manifest, base, fetchImpl) {
+/**
+ * Optional lightweight network graph integrity probe (front_man, unique agents, model_name).
+ * networks[0].hocon is written by the checked site, so it is read only on that site's own
+ * origin: a manifest cannot point the embedding page's visitors at any other server,
+ * including the embedding site itself.
+ */
+async function inspectNetworkGraph(manifest, base, read) {
   const net = Array.isArray(manifest?.networks) ? manifest.networks[0] : null;
-  if (!net || typeof net.hocon !== "string") return { ok: false, agentCount: 0, frontManValid: false, duplicateAgents: [], modelName: null };
+  if (!net || typeof net.hocon !== "string") return { ...NO_GRAPH };
+  let url;
   try {
-    const res = await fetchImpl(new URL(net.hocon.replace(/^\.\//, ""), base));
-    if (!res.ok) return { ok: false, agentCount: 0, frontManValid: false, duplicateAgents: [], modelName: null };
-    const doc = await res.json();
+    url = new URL(net.hocon.replace(/^\.\//, ""), base);
+  } catch {
+    return { ...NO_GRAPH, reason: "networks[0].hocon is not a valid path." };
+  }
+  if (url.origin !== new URL(base).origin) return { ...NO_GRAPH, reason: `Refused: networks[0].hocon points off-origin (${url.origin}).` };
+  try {
+    const file = await read(url);
+    if (!file.ok) return { ...NO_GRAPH, reason: file.timedOut ? "The network file timed out." : "The network file could not be read." };
+    const doc = parse(file);
     const tools = Array.isArray(doc?.tools) ? doc.tools : [];
     const seen = new Set();
     const dupes = new Set();
@@ -186,7 +219,7 @@ async function inspectNetworkGraph(manifest, base, fetchImpl) {
     const modelName = typeof doc?.llm_config?.model_name === "string" && doc.llm_config.model_name.trim() ? doc.llm_config.model_name.trim() : null;
     return { ok: frontManValid && dupes.size === 0 && Boolean(modelName), agentCount: seen.size, frontManValid, duplicateAgents: [...dupes], modelName };
   } catch {
-    return { ok: false, agentCount: 0, frontManValid: false, duplicateAgents: [], modelName: null };
+    return { ...NO_GRAPH };
   }
 }
 
@@ -194,25 +227,33 @@ async function inspectNetworkGraph(manifest, base, fetchImpl) {
  * Inspect an Open Agentic Website directly from the browser (or Node 22+ in tests).
  *
  * :param src: Site folder URL (or manifest URL).
- * :param options: {fetch, verifyPeers, verifyNetwork, peerTimeoutMs}.
- * :return: Plain passport summary object.
+ * :param options: {fetch, verifyPeers, verifyNetwork, peerTimeoutMs, timeoutMs, signal}.
+ *   Every read uses SAFE_READ and ends within timeoutMs; signal cancels them all.
+ * :return: Plain passport summary object. It never throws: a failure is a tier.
  */
 export async function inspectPassport(src, options = {}) {
   const checked = validateSrc(src);
   if (!checked.ok) {
     return { ok: false, tier: "invalid", label: "Invalid URL", tone: "bad", reason: checked.reason, src: String(src ?? "") };
   }
+  const where = { base: checked.base, origin: checked.origin };
+  // Web Crypto exists only in secure contexts: an http:// host page would otherwise hang.
+  if (!globalThis.crypto?.subtle) {
+    return { ok: false, ...where, tier: "unsupported", label: "Needs HTTPS", tone: "bad", reason: "Web Crypto is unavailable: serve the page that embeds this passport over HTTPS." };
+  }
   const fetchImpl = options.fetch || globalThis.fetch.bind(globalThis);
-  let manifestRes;
-  try {
-    manifestRes = await fetchImpl(new URL("agent-manifest.json", checked.base));
-  } catch (err) {
-    return { ok: false, base: checked.base, origin: checked.origin, tier: "blocked", label: "CORS / Unreachable", tone: "bad", reason: err?.message || "Network or CORS failure." };
+  const timeoutMs = options.timeoutMs ?? FETCH_TIMEOUT_MS;
+  const read = (url) => readPublic(fetchImpl, url, { signal: options.signal, timeoutMs });
+  const manifestFile = await read(new URL("agent-manifest.json", checked.base));
+  if (!manifestFile.ok && !manifestFile.status) {
+    return manifestFile.timedOut
+      ? { ok: false, ...where, tier: "timeout", label: "Timed Out", tone: "bad", reason: `agent-manifest.json did not answer within ${timeoutMs / 1000} s.` }
+      : { ok: false, ...where, tier: "blocked", label: "CORS / Unreachable", tone: "bad", reason: `${manifestFile.error?.message || "Network failure"}: the host is down, sends no CORS header, or redirects (the passport follows none).` };
   }
-  if (!manifestRes.ok) {
-    return { ok: false, base: checked.base, origin: checked.origin, tier: "unreachable", label: `HTTP ${manifestRes.status}`, tone: "bad", reason: `agent-manifest.json returned HTTP ${manifestRes.status}.` };
+  if (!manifestFile.ok) {
+    return { ok: false, ...where, tier: "unreachable", label: `HTTP ${manifestFile.status}`, tone: "bad", reason: `agent-manifest.json returned HTTP ${manifestFile.status}.` };
   }
-  const manifestBytes = new Uint8Array(await manifestRes.arrayBuffer());
+  const manifestBytes = manifestFile.bytes;
   const manifestSha256 = await sha256Hex(manifestBytes);
   const manifestText = new TextDecoder().decode(manifestBytes);
   let manifest;
@@ -225,8 +266,8 @@ export async function inspectPassport(src, options = {}) {
   const net = Array.isArray(manifest.networks) ? manifest.networks[0] || {} : {};
   const peerPolicy = manifest.peer_policy?.mode || "undeclared";
   const allowed = Array.isArray(manifest.allowed_peers) ? manifest.allowed_peers : [];
-  const peerProbe = options.verifyPeers ? inspectPeers(allowed, checked.origin, fetchImpl, options.peerTimeoutMs) : null;
-  const networkProbe = options.verifyNetwork ? inspectNetworkGraph(manifest, checked.base, fetchImpl) : null;
+  const peerProbe = options.verifyPeers ? inspectPeers(allowed, checked.origin, fetchImpl, options.peerTimeoutMs, options.signal) : null;
+  const networkProbe = options.verifyNetwork ? inspectNetworkGraph(manifest, checked.base, read) : null;
   const keyHygiene = checkKeyHygiene(manifest, manifestText, checked.origin);
   const hasBridge = Boolean(manifest.actions?.bridge);
   const byok = Boolean(manifest.llm_router?.byok_router);
@@ -234,11 +275,9 @@ export async function inspectPassport(src, options = {}) {
 
   let attestation = { status: "absent", ok: false, publisher: null, fingerprint: null, reason: "No attestation.json published." };
   try {
-    const attRes = await fetchImpl(new URL("attestation.json", checked.base));
-    if (attRes.ok) {
-      const attJson = await attRes.json();
-      attestation = await verifyAttestation(attJson, manifestBytes, checked.origin);
-    }
+    const attFile = await read(new URL("attestation.json", checked.base));
+    const attJson = attFile.ok ? parse(attFile) : undefined;
+    if (attJson !== undefined) attestation = await verifyAttestation(attJson, manifestBytes, checked.origin);
   } catch {
     // Absence or unreadable attestation leaves status as absent.
   }
@@ -345,16 +384,35 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
       this.attachShadow({ mode: "open" });
       this._ticket = 0;
       this._data = null;
+      this._queued = false;
+      this._run = null;
     }
 
     connectedCallback() {
-      this.refresh();
+      this._schedule();
+    }
+
+    disconnectedCallback() {
+      this._ticket++;
+      this._run?.abort();
+      this._run = null;
     }
 
     attributeChangedCallback(name, before, after) {
       if (before === after) return;
       if (name === "src") this._data = null;
-      if (this.isConnected) this.refresh();
+      if (this.isConnected) this._schedule();
+    }
+
+    // An upgrade calls attributeChangedCallback once per attribute and then
+    // connectedCallback, all in one turn: one check for the lot, not one each.
+    _schedule() {
+      if (this._queued) return;
+      this._queued = true;
+      queueMicrotask(() => {
+        this._queued = false;
+        if (this.isConnected) this.refresh();
+      });
     }
 
     /** Hydrate immediately from an existing BeaconGrid passport object (optional). */
@@ -383,31 +441,43 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
         label: passport.score !== undefined ? `${passport.score}/100 ${passport.tierLabel || passport.tier}` : (passport.tierLabel || "Verified"),
         tone,
       };
-      this.refresh();
+      this._render(this._data);
+      this._schedule();
     }
 
+    /** Check again now. A newer check, or removing the card, cancels this one's reads. */
     async refresh() {
       const ticket = ++this._ticket;
+      this._run?.abort();
+      const run = new AbortController();
+      this._run = run;
+      const { signal } = run;
       const verifyPeers = this.hasAttribute("verify-peers");
       const verifyNetwork = this.hasAttribute("verify-network");
-      if (this._data) {
-        const data = this._data;
-        this._render(data);
-        if (this.isConnected && verifyPeers) {
-          const peerReachability = await inspectPeers(data.allowed, data.origin, globalThis.fetch.bind(globalThis));
-          if (ticket === this._ticket) this._render({ ...data, peerReachability });
+      try {
+        if (this._data) {
+          const data = this._data;
+          this._render(data);
+          if (this.isConnected && verifyPeers) {
+            const peerReachability = await inspectPeers(data.allowed, data.origin, globalThis.fetch.bind(globalThis), PEER_TIMEOUT_MS, signal);
+            if (ticket === this._ticket) this._render({ ...data, peerReachability });
+          }
+          return;
         }
-        return;
+        const src = this.getAttribute("src");
+        if (!src) {
+          this._renderLoading("Set src=\"https://your-site.example/\" to verify live.");
+          return;
+        }
+        this._renderLoading(`Verifying ${src}…`);
+        const data = await inspectPassport(src, { verifyPeers, verifyNetwork, signal });
+        if (ticket === this._ticket) this._render(data);
+      } catch (error) {
+        // Never leave the card spinning on "VERIFYING".
+        if (ticket === this._ticket) this._render({ ok: false, tier: "error", label: "Check Failed", tone: "bad", reason: `The check could not finish: ${error?.message || error}` });
+      } finally {
+        if (this._run === run) this._run = null;
       }
-      const src = this.getAttribute("src");
-      if (!src) {
-        this._renderLoading("Set src=\"https://your-site.example/\" to verify live.");
-        return;
-      }
-      this._renderLoading(`Verifying ${src}…`);
-      const data = await inspectPassport(src, { verifyPeers, verifyNetwork });
-      if (ticket !== this._ticket) return;
-      this._render(data);
     }
 
     _home() {
@@ -458,7 +528,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined")
 
       const detailRows = [];
       if (d.keyHygiene) detailRows.push(["BYOK Hygiene", d.keyHygiene.ok ? `Clean · ${d.keyHygiene.byokOrigin || "direct"}` : d.keyHygiene.issues[0]]);
-      if (d.networkGraph) detailRows.push(["Network Graph", d.networkGraph.ok ? `${d.networkGraph.agentCount} agents · ${d.networkGraph.modelName}` : "Integrity issue"]);
+      if (d.networkGraph) detailRows.push(["Network Graph", d.networkGraph.ok ? `${d.networkGraph.agentCount} agents · ${d.networkGraph.modelName}` : (d.networkGraph.reason || "Integrity issue")]);
       if (d.frontAgent) detailRows.push(["Front Agent", d.frontAgent]);
       if (d.attestation?.fingerprint) detailRows.push(["Key Fingerprint", `${d.attestation.fingerprint.slice(0, 24)}…`]);
       const details = detailRows.length

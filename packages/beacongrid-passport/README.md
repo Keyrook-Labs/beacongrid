@@ -24,8 +24,14 @@ A zero-dependency Shadow DOM Web Component that lets any Open Agentic Website pu
 
 - **BYOK Key Hygiene (`checkKeyHygiene`, always on):** Scans `agent-manifest.json` for leaked provider keys (`sk-`, `otk_`, `AIza`, `AKIA`, `ghp_`), rejects `llm_router.mock: true`, and catches same-origin BYOK proxies (visitor API keys must go straight to the LLM provider/router).
 - **`verify-peers`:** Makes credential-free browser requests for up to eight distinct `allowed_peers` origins (`1/2 reachable`).
-- **`verify-network`:** Fetches the declared `.network.json` and checks `front_man`, unique agent names, and `llm_config.model_name`.
+- **`verify-network`:** Fetches the declared `.network.json` and checks `front_man`, unique agent names, and `llm_config.model_name`. The file is read only on the checked site's own origin; a manifest that points `hocon` anywhere else is refused, never requested.
 - **Expandable `Inspect trust details ▾`:** Click inside the card to inspect BYOK Hygiene, Network Graph, Front Agent, and Key Fingerprint inline without leaving the page.
+
+## Safe on the page that hosts it (v1.2.1)
+
+- **One check per page view.** When a custom element upgrades, the browser calls `attributeChangedCallback` once per attribute and then `connectedCallback`. v1.2.0 started a full check on each call, so `src` + `verify-peers` + `verify-network` sent every request 4 times. v1.2.1 combines them into a single check.
+- **Hardened reads.** Every request sends `credentials: "omit"`, `redirect: "error"` and `referrerPolicy: "no-referrer"`. It also gives up after 8 s, including the body (`timeoutMs` in the API). A newer check (`refresh()`) or removing the card cancels any reads still in flight.
+- **Never stuck on VERIFYING.** A hung host shows `Timed Out`. A page served over plain HTTP shows `Needs HTTPS`, since Web Crypto is missing there. Any unexpected error shows `Check Failed` with its reason.
 
 ## Programmatic API
 
