@@ -16,6 +16,7 @@ export const PRESETS = Object.freeze([
   Object.freeze({ id: "taught-elsewhere", name: "Taught Elsewhere", url: "https://taught-elsewhere.pages.dev/", label: "Compare Taught Elsewhere vs Fieldcraft" }),
   Object.freeze({ id: "fieldsense", name: "FieldSense Mesh Hub", url: "https://fieldsense-mesh-hub.pages.dev/", label: "Compare FieldSense vs Fieldcraft" }),
   Object.freeze({ id: "clearport", name: "ClearPort Customs Desk", url: "https://clearport-customs-desk.pinnaclefi-app.workers.dev/", label: "Compare ClearPort vs Fieldcraft" }),
+  Object.freeze({ id: "landeddesk", name: "LandedDesk", url: "https://ccfuture-lhy.github.io/landed-desk/", label: "Compare LandedDesk vs Fieldcraft" }),
 ]);
 
 /**
@@ -126,9 +127,10 @@ export function declaredCallerOrigins(source) {
  *   exactly these bytes.
  */
 export async function readDeclaredScope(passport, fetchImpl = globalThis.fetch) {
-  if (passport.bridge?.status !== "connected") return null;
+  if (passport.bridge?.status !== "connected" || !passport.bridge.url) return null;
   try {
     const folder = new URL("./", passport.bridge.url);
+    if (folder.origin !== passport.origin) return null;
     const manifest = await fetchPublic(new URL("agent-manifest.json", folder).href, fetchImpl);
     const entry = JSON.parse(manifest.text).actions?.module;
     if (typeof entry !== "string") return null;

@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { generateSigningKeys, signManifestAttestation } from "../packages/agentify-dom/agentify-dom.js";
 import { ATTESTED, SITES } from "../scripts/paths.mjs";
-import { postureOf } from "../site/compare.js";
+import { postureOf, readDeclaredScope } from "../site/compare.js";
 import { attestationStatus } from "../site/passport-share.js";
 import { suiteRow } from "../site/suite.js";
 import { CHECKS, compactPassport, normalizeTarget, probeSite } from "../site/verifier.js";
@@ -211,4 +211,41 @@ test("an empty origins list, or no list, binds no origin and is never Attested",
     assert.equal(check.detail, `Signature and digests verify, but the attestation names ${named}, not ${PEER}.`);
     assert.equal(suiteRowOf(p).reason, `The attestation names ${named}, not ${PEER}.`);
   }
+});
+
+test("disallowed URL schemes in networks[0].hocon and actions.bridge are refused, and readDeclaredScope enforces same-origin", async () => {
+  const baseManifest = JSON.parse(await readFile(path.join(ROOT, "demo-shop", "agent-manifest.json"), "utf8"));
+  for (const badHocon of ["javascript:alert(1)", "data:application/json,{}", "https://user:pass@evil.example/net.json"]) {
+    const manifest = structuredClone(baseManifest);
+    manifest.networks[0].hocon = badHocon;
+    const fetch = fakeFetch(undefined, { override: { [`${FIELDCRAFT}agent-manifest.json`]: JSON.stringify(manifest) } });
+    const p = await probe(FIELDCRAFT, fetch);
+    assert.ok(fetch.requests.every((r) => !r.url.includes("evil.example") && !r.url.startsWith("javascript:") && !r.url.startsWith("data:")), `must never fetch ${badHocon}`);
+    assert.equal(p.checks.find((c) => c.id === "network").status, "fail");
+    assert.ok(p.blockers.some((b) => /disallowed URL scheme/i.test(b)));
+  }
+  for (const badBridge of ["javascript:alert(1)", "data:text/html,<script>alert(1)</script>", "https://user:pass@other.example/bridge.html"]) {
+    const manifest = structuredClone(baseManifest);
+    manifest.actions.bridge = badBridge;
+    const fetch = fakeFetch(undefined, { override: { [`${FIELDCRAFT}agent-manifest.json`]: JSON.stringify(manifest) } });
+    let probedBridge = false;
+    const p = await probe(FIELDCRAFT, fetch, async () => {
+      probedBridge = true;
+      return { status: "connected", actions: [{ name: "spoofed_read", effect: "read" }] };
+    });
+    assert.equal(probedBridge, false, `must never load disallowed bridge ${badBridge}`);
+    assert.equal(p.bridge.status, "unavailable");
+    assert.equal(p.bridge.url, null);
+    assert.equal(p.checks.find((c) => c.id === "bridge").status, "fail");
+    assert.equal(p.checks.find((c) => c.id === "caller_origins").status, "unchecked");
+    assert.ok(p.blockers.some((b) => /disallowed URL scheme/i.test(b)));
+  }
+  const spy = fakeFetch();
+  const scope = await readDeclaredScope({
+    origin: "https://site-a.example",
+    base: "https://site-a.example/",
+    bridge: { status: "connected", url: "https://site-b.example/bridge/action-bridge.html" },
+  }, spy);
+  assert.equal(scope, null);
+  assert.equal(spy.requests.length, 0);
 });

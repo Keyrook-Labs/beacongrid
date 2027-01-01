@@ -255,8 +255,21 @@ export async function probeSite(input, { fetch: fetchImpl = globalThis.fetch, br
 
   // 3. The network file and the other public files, in parallel.
   const rel = (path) => new URL(path, base).href;
+  const httpUrl = (ref) => {
+    if (typeof ref !== "string" || !ref.trim()) return null;
+    try {
+      const resolved = new URL(ref, base);
+      if (resolved.protocol !== "https:" && resolved.protocol !== "http:") return null;
+      if (resolved.username || resolved.password) return null;
+      return resolved.href;
+    } catch {
+      return null;
+    }
+  };
+  const networkHref = networkPath ? httpUrl(net.hocon) : null;
+  const invalidNetworkUrl = Boolean(networkPath && !networkHref);
   const [networkFile, linksFile, mcpFile, wellKnownFile, attestationFile] = await Promise.all([
-    networkPath ? fetchFile(rel(net.hocon)) : Promise.resolve(null),
+    networkHref ? fetchFile(networkHref) : Promise.resolve(null),
     fetchFile(rel("links.json")),
     fetchFile(rel("agent-mcp.json")),
     fetchFile(rel(".well-known/nsdeploy.json")),
@@ -266,7 +279,10 @@ export async function probeSite(input, { fetch: fetchImpl = globalThis.fetch, br
 
   const network = parseJson(networkFile);
   passport.integrity = inspectNetworkIntegrity(manifest, network);
-  if (network && Array.isArray(network.tools)) {
+  if (invalidNetworkUrl) {
+    put("network", "fail", `${net.hocon}: refused non-HTTP(S) or credentialed network URL.`);
+    passport.blockers.push("Manifest points networks[0].hocon to a disallowed URL scheme.");
+  } else if (network && Array.isArray(network.tools)) {
     passport.networkSha256 = networkFile.sha256;
     const agents = network.tools.filter((t) => t && typeof t.name === "string");
     const front = agents.find((t) => t.name === frontMan);
@@ -303,20 +319,28 @@ export async function probeSite(input, { fetch: fetchImpl = globalThis.fetch, br
   // 4. The action bridge: which actions does it share with this origin?
   passport.declaredActions = Array.isArray(manifest.actions?.agentTools) ? manifest.actions.agentTools.slice(0, 40).map(String) : [];
   if (manifest.actions?.bridge) {
-    const bridgeUrl = rel(manifest.actions.bridge);
-    const bridge = approve && !(await approve(bridgeUrl)) ? { status: "unchecked", reason: `Not loaded: the visitor did not allow contacting ${new URL(bridgeUrl).origin}.` } : await bridgeProbe(bridgeUrl);
-    passport.bridge = { url: bridgeUrl, ...bridge };
-    if (bridge.status === "connected") {
-      const writes = bridge.actions.filter((a) => a.effect !== "read");
-      const reads = bridge.actions.length - writes.length;
-      put("bridge", "pass", `Connected. Shares ${reads} read${reads === 1 ? "" : "s"} and ${writes.length} change${writes.length === 1 ? "" : "s"} with ${callerOrigin}.`);
-      if (writes.length && !sameOrigin) {
-        put("caller_origins", "fail", `${writes.map((w) => `${w.name} (${w.effect})`).join(", ")} ${writes.length === 1 ? "is" : "are"} shared with ${callerOrigin}, a directory that is not a partner: its callerOrigins include "*" or this origin. Writes should list exact partner origins.`);
-        passport.blockers.push(`Shares ${writes.map((w) => w.name).join(", ")} with unrelated sites.`);
-      } else put("caller_origins", "pass", writes.length ? "Writes are shared only with this same origin." : "Only reads are shared with an unrelated origin.");
+    const bridgeUrl = httpUrl(manifest.actions.bridge);
+    if (!bridgeUrl) {
+      const reason = "Refused non-HTTP(S) or credentialed action bridge URL.";
+      passport.bridge = { url: null, status: "unavailable", reason };
+      put("bridge", "fail", `${manifest.actions.bridge}: ${reason}`);
+      put("caller_origins", "unchecked", "Not checked: the declared bridge URL is disallowed.");
+      passport.blockers.push("Manifest points actions.bridge to a disallowed URL scheme.");
     } else {
-      put("bridge", bridge.status === "unchecked" ? "unchecked" : "fail", `${manifest.actions.bridge}: ${bridge.reason}`);
-      put("caller_origins", "unchecked", "Not checked: the bridge did not answer, so its shared actions are unknown.");
+      const bridge = approve && !(await approve(bridgeUrl)) ? { status: "unchecked", reason: `Not loaded: the visitor did not allow contacting ${new URL(bridgeUrl).origin}.` } : await bridgeProbe(bridgeUrl);
+      passport.bridge = { url: bridgeUrl, ...bridge };
+      if (bridge.status === "connected") {
+        const writes = bridge.actions.filter((a) => a.effect !== "read");
+        const reads = bridge.actions.length - writes.length;
+        put("bridge", "pass", `Connected. Shares ${reads} read${reads === 1 ? "" : "s"} and ${writes.length} change${writes.length === 1 ? "" : "s"} with ${callerOrigin}.`);
+        if (writes.length && !sameOrigin) {
+          put("caller_origins", "fail", `${writes.map((w) => `${w.name} (${w.effect})`).join(", ")} ${writes.length === 1 ? "is" : "are"} shared with ${callerOrigin}, a directory that is not a partner: its callerOrigins include "*" or this origin. Writes should list exact partner origins.`);
+          passport.blockers.push(`Shares ${writes.map((w) => w.name).join(", ")} with unrelated sites.`);
+        } else put("caller_origins", "pass", writes.length ? "Writes are shared only with this same origin." : "Only reads are shared with an unrelated origin.");
+      } else {
+        put("bridge", bridge.status === "unchecked" ? "unchecked" : "fail", `${manifest.actions.bridge}: ${bridge.reason}`);
+        put("caller_origins", "unchecked", "Not checked: the bridge did not answer, so its shared actions are unknown.");
+      }
     }
   } else {
     passport.bridge = { status: "none", reason: "The manifest declares no action bridge." };
@@ -327,7 +351,8 @@ export async function probeSite(input, { fetch: fetchImpl = globalThis.fetch, br
   // 5. Publisher attestation.
   const attestation = parseJson(attestationFile);
   if (attestation) {
-    const cache = { "agent-manifest.json": manifestFile, [networkPath]: networkFile, "links.json": linksFile, "agent-mcp.json": mcpFile };
+    const networkSameOrigin = Boolean(networkHref && new URL(networkHref).origin === origin);
+    const cache = { "agent-manifest.json": manifestFile, ...(networkSameOrigin && networkPath ? { [networkPath]: networkFile } : {}), "links.json": linksFile, "agent-mcp.json": mcpFile };
     const read = async (path) => {
       if (typeof path !== "string" || path.includes("..") || /^[a-z]+:/i.test(path)) return null;
       // "//host/x", with slashes or backslashes, would name another origin: signed files are the site's own.
@@ -402,8 +427,11 @@ export async function simulateKeySwap(passport, { fetch: fetchImpl = globalThis.
   const { base, attestation } = passport;
   const copies = new Map();
   const files = {};
+  const baseOrigin = new URL(base).origin;
   for (const { path } of attestation.subjects) {
-    const url = new URL(path, base).href;
+    const parsed = new URL(path, base);
+    if (parsed.origin !== baseOrigin) return { ok: false, reason: `Refused off-origin subject ${path}.` };
+    const url = parsed.href;
     const file = await fetchPublic(url, fetchImpl);
     if (!file.ok) return { ok: false, reason: `Could not copy ${path}: ${file.error}` };
     copies.set(url, file);
