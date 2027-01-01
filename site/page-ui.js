@@ -3,7 +3,7 @@
 // through textContent, never as HTML.
 import { CATEGORIES, SNAPSHOT_TIERS, TrustLedger, declaresAction, ecosystemCensus, entryView, formatCensusMarkdown, localPeerBase, pickReachablePeer, rank, snapshotTier, topDeclaredActions } from "./registry-core.js";
 import { DIRECTORY_META, FEATURED_META } from "./directory-data.js";
-import { browserBridgeCall, publisherKey } from "./verifier.js";
+import { CHECKS, browserBridgeCall, publisherKey } from "./verifier.js";
 import { STEPS, journeySteps } from "./journey.js";
 import { PRESETS, buildComparison, comparisonToMarkdown, presetOf, presetPair, presetsFor, readDeclaredScope, siteName } from "./compare.js";
 import { RUNS, benchmarkBridge, formatBytes, formatMs, sharedScale } from "./bridge-bench.js";
@@ -17,6 +17,28 @@ import { formatMeshMarkdown, formatMeshSummary, probePartnerMesh, renderMeshTopo
 import "./lib/beacongrid-passport.js";
 
 export { scoreTone };
+
+/** Visible labels for the compare pills; each button's aria-label keeps the full preset label. */
+const COMPARE_SHORT = {
+  portdesk: "PortDesk",
+  harborquote: "HarborQuote",
+  r7: "R7 Mesh",
+  landedgate: "LandedGate",
+  symbiomesh: "SymbioMesh",
+  verimesh: "VeriMesh",
+  "taught-elsewhere": "Taught Else",
+  fieldsense: "FieldSense",
+  clearport: "ClearPort",
+  landeddesk: "LandedDesk",
+};
+
+/** The idle Verifier's four pillars: every check in verifier.js once, weights read from there. */
+const PILLARS = [
+  ["Transport & CORS", ["transport", "manifest"]],
+  ["Manifest & Network Integrity", ["manifest_shape", "network"]],
+  ["Bridge & Peer Scope", ["peer_policy", "bridge", "caller_origins"]],
+  ["Discovery & ECDSA P-256 Attestation", ["secrets", "discovery", "links", "attestation"]],
+];
 
 /** Make an element: h("td", {class: "mono", title: "..."}, "text", child). */
 export function h(tag, props = {}, ...children) {
@@ -495,7 +517,6 @@ export class BeaconUI {
         h("div", { class: "caps-grid" }, top.map(({ name, sites }) => h("button", { type: "button", class: "cap", "data-action": name, "aria-pressed": "false", "aria-label": `${name}: ${sites} sites`, title: `Show the ${sites} sites that declare ${name}`, on: { click: () => BeaconUI.filterByAction(name) } },
           h("span", { class: "cap-name mono" }, name),
           h("span", { class: "cap-n mono" }, String(sites)),
-          h("span", { class: "cap-share", style: `width:${((sites / top[0].sites) * 100).toFixed(1)}%`, "aria-hidden": "true" }),
         ))),
       ),
     );
@@ -624,13 +645,15 @@ export class BeaconUI {
     const snap = entry.snapshot || {};
     const passport = BeaconUI.registry.passportFor(entry.base);
     const tier = snapshotTier(entry);
+    const readAt = (entry.featured ? FEATURED_META : DIRECTORY_META).snapshotAt.slice(0, 10);
     const facts = [
+      ["Status", entry.local ? "Ships with BeaconGrid; probe it live." : `${entry.featured ? "Featured peer · " : ""}${TIER_LABEL[tier]}${snap.cors ? ` · CORS ${snap.cors}` : ""}`],
+      snap.peerPolicy ? ["Peer policy", snap.peerPolicy] : null,
       ["Network URL", view.networkUrl || "—", "mono"],
       ["Manifest", view.manifestUrl, "mono"],
-      ["Snapshot", entry.local ? "Ships with BeaconGrid; probe it live." : `${entry.featured ? `Featured peer, read ${FEATURED_META.snapshotAt.slice(0, 10)} · ` : ""}${TIER_LABEL[tier]}${snap.cors ? ` · CORS ${snap.cors}` : ""}${snap.peerPolicy ? ` · peers ${snap.peerPolicy}` : ""}`],
-      ["Snapshot SHA-256", snap.manifestSha256 ? short(snap.manifestSha256, 16) : "—", "mono"],
-    ];
-    if (entry.team) facts.push(["Team", entry.team]);
+      ["Manifest SHA-256", snap.manifestSha256 ? short(snap.manifestSha256, 16) : "—", "mono"],
+      entry.team ? ["Team", entry.team] : null,
+    ].filter(Boolean);
     panel.replaceChildren(
       h("div", { class: "insp-head" },
         h("div", { class: "insp-head-left" },
@@ -643,7 +666,9 @@ export class BeaconUI {
       h("p", { class: "insp-desc", title: entry.description }, entry.description),
       h("div", { id: "insp-passport", class: `passport-card tone-${scoreTone(passport)}` }, BeaconUI.passportCard(entry, passport)),
       view.declaredActions.length ? h("div", { class: "chips" }, h("span", { class: "chips-label" }, view.callableByPeers ? "Declared actions · bridge declared" : "Declared actions"), ...view.declaredActions.map((a) => h("code", { class: "chip" }, a))) : null,
-      h("dl", { class: "kv compact" }, facts.map(([k, v, cls]) => [h("dt", {}, k), h("dd", { class: cls || "", title: k.includes("SHA") ? snap.manifestSha256 || "" : v }, v)])),
+      h("section", { class: "insp-snap", "aria-labelledby": "insp-snap-title" },
+        h("div", { class: "insp-snap-head" }, h("h3", { id: "insp-snap-title" }, "Directory snapshot"), h("span", { class: "muted" }, entry.local ? "Not a live result" : `Read ${readAt} · not a live result`)),
+        h("dl", { class: "kv compact" }, facts.map(([k, v, cls]) => [h("dt", {}, k), h("dd", { class: cls || "", title: k.includes("SHA") ? snap.manifestSha256 || "" : v }, v)]))),
     );
   }
 
@@ -660,7 +685,7 @@ export class BeaconUI {
     const target = BeaconUI.benchTarget(p);
     const pinBox = h("div", { class: "pin-status" });
     const controls = h("div", { class: "passport-actions" },
-      h("button", { type: "button", id: "insp-probe", on: { click: () => BeaconUI.probeSelected(entry.base) } }, p ? "Probe" : "Probe live"),
+      h("button", { type: "button", id: "insp-probe", class: p ? null : "probe-cta", on: { click: () => BeaconUI.probeSelected(entry.base) } }, p ? "Probe" : "Probe live"),
       h("button", { type: "button", class: "secondary", id: "insp-call", disabled: !read, title: read ? `Calls the shared read ${read.name} on ${new URL(bridge.url).origin}, in a hidden frame` : "Probe first: needs an action bridge that shares a read with this origin",
         on: { click: async (event) => {
           const button = event.currentTarget;
@@ -685,17 +710,6 @@ export class BeaconUI {
       p ? BeaconUI.auditButtons([p], auditStatus) : null,
       auditStatus,
     );
-    const COMPARE_SHORT = {
-      portdesk: "PortDesk",
-      harborquote: "HarborQuote",
-      r7: "R7 Mesh",
-      landedgate: "LandedGate",
-      symbiomesh: "SymbioMesh",
-      verimesh: "VeriMesh",
-      "taught-elsewhere": "Taught Else",
-      fieldsense: "FieldSense",
-      clearport: "ClearPort",
-    };
     const fieldcraft = localPeerBase(location.href);
     const presets = presetsFor(entry.base, fieldcraft);
     const foot = !p && !presets.length ? null : h("div", { class: "card-foot" },
@@ -710,7 +724,7 @@ export class BeaconUI {
           h("span", { class: "check-seg ready", title: `${label} — click Probe live to verify` })),
       );
       return [
-        h("div", { class: "passport-top" }, gauge(null), h("div", { class: "score-meta" }, h("span", { class: "score-title" }, "Trust passport"), h("span", { class: "muted small" }, "11 live checks · zero unprompted calls"), readyStrip)),
+        h("div", { class: "passport-top" }, gauge(null), h("div", { class: "score-meta" }, h("span", { class: "score-line" }, h("span", { class: "score-title" }, "Trust passport"), badge("muted", "Not probed")), h("span", { class: "muted small" }, "11 live checks · zero unprompted calls"), readyStrip)),
         controls,
         pinned?.payload.kind === "pin" ? pinBox : null,
         foot,
@@ -1011,6 +1025,26 @@ export class BeaconUI {
       ["Challenge site", "https://worldwideagenticweb.org/wp-content/plugins/wwaw-agent-widget/assets/worldwide_agentic_web_widget/v1.0.9/worldwide_agentic_web_widget.network.json"],
     ];
     $("#probe-quick").replaceChildren(h("span", { class: "muted" }, "Try:"), ...picks.map(([label, url]) => h("button", { type: "button", class: "link", on: { click: () => { $("#probe-url").value = url; BeaconUI.runReport(url); } } }, label)));
+    BeaconUI.renderRubric();
+  }
+
+  /** The idle report: what a probe scores, and three one-click launches. It shows no result. */
+  static renderRubric() {
+    const launches = [
+      ["fieldcraft", "Probe Fieldcraft Optical", () => BeaconUI.runReport(localPeerBase(location.href))],
+      ["portdesk", "Probe PortDesk", () => BeaconUI.runReport(PRESETS.find((preset) => preset.id === "portdesk").url)],
+      ["suite", "Verify 3-Origin Suite", () => BeaconUI.runSuite()],
+    ];
+    $("#rubric-launch").replaceChildren(...launches.map(([id, label, run], i) => h("button", { type: "button", class: i ? "secondary" : "probe-cta", "data-launch": id, on: { click: run } }, label)));
+    $("#rubric-pillars").replaceChildren(...PILLARS.map(([title, ids]) => {
+      const checks = ids.map((id) => CHECKS.find((check) => check.id === id));
+      const points = checks.reduce((sum, check) => sum + check.weight, 0);
+      return h("li", { class: "pillar", style: `flex-grow:${points}` },
+        h("div", { class: "pillar-scale", "aria-hidden": "true" }, checks.map((check) => h("span", { style: `flex-grow:${check.weight}` }))),
+        h("p", { class: "pillar-pts mono" }, String(points), h("small", {}, " pts")),
+        h("h3", {}, title),
+        h("ul", {}, checks.map((check) => h("li", {}, h("span", {}, check.label), h("span", { class: "mono" }, String(check.weight))))));
+    }));
   }
 
   static async runReport(url, { autoDrill = false } = {}) {
@@ -1541,7 +1575,7 @@ export class BeaconUI {
       event.preventDefault();
       BeaconUI.runCompare($("#compare-a").value, $("#compare-b").value);
     });
-    $("#compare-presets").replaceChildren(...PRESETS.map((preset, i) => h("button", { type: "button", class: `${i ? "secondary " : ""}small`, "data-compare": preset.id, title: `${preset.url} vs ${localPeerBase(location.href)}`, on: { click: () => BeaconUI.runPreset(preset.id) } }, preset.label)));
+    $("#compare-presets").replaceChildren(...PRESETS.map((preset) => h("button", { type: "button", class: "secondary small", "data-compare": preset.id, title: `${preset.label}: ${preset.url} vs ${localPeerBase(location.href)}`, "aria-label": preset.label, on: { click: () => BeaconUI.runPreset(preset.id) } }, COMPARE_SHORT[preset.id] || preset.name)));
   }
 
   /** One click: load a featured peer and Fieldcraft Optical side by side and probe both. */
