@@ -147,13 +147,13 @@ function scoreBlock(passport, large = false) {
 
 /** Deterministic architectural SVG monogram avatar for directory entries. */
 const CAT_PALETTE = [
-  ["#ecfdf5", "#047857", "#a7f3d0"],
-  ["#eff6ff", "#1d4ed8", "#bfdbfe"],
-  ["#fffbeb", "#b45309", "#fde68a"],
-  ["#f1f5f9", "#334155", "#cbd5e1"],
-  ["#f0fdfa", "#0f766e", "#99f6e4"],
-  ["#fef2f2", "#b91c1c", "#fecaca"],
-  ["#eef2ff", "#4338ca", "#c7d2fe"],
+  ["#eae6dc", "#14161a", "#9b9486"],
+  ["#e1e4e2", "#2e3b3a", "#a3aca8"],
+  ["#efe6d4", "#574424", "#c4b28e"],
+  ["#14161a", "#fcfbf8", "#14161a"],
+  ["#fcfbf8", "#14161a", "#14161a"],
+  ["#ecdfd6", "#5a392c", "#c6ab9d"],
+  ["#dfe1e5", "#333a45", "#a6acb5"],
 ];
 function siteMonogram(entry, size = 28) {
   const key = String(entry.category || entry.name || "site");
@@ -164,10 +164,10 @@ function siteMonogram(entry, size = 28) {
   const letters = (words.length >= 2 ? words[0][0] + words[1][0] : (words[0] || "?").slice(0, 2)).toUpperCase();
   const hasBridge = Boolean(entry.snapshot?.bridgeShares);
   const badgeSvg = svg("svg", { class: "site-mono", viewBox: "0 0 28 28", width: size, height: size, "aria-hidden": "true" },
-    svg("rect", { x: 0.75, y: 0.75, width: 26.5, height: 26.5, rx: 7, fill: bg, stroke: bd, "stroke-width": 1.2 }),
+    svg("rect", { x: 0.75, y: 0.75, width: 26.5, height: 26.5, rx: 1.5, fill: bg, stroke: bd, "stroke-width": 1.2 }),
     svg("text", { x: 14, y: 17.5, "text-anchor": "middle", fill: fg, "font-family": "var(--mono)", "font-size": 10.5, "font-weight": 700, "letter-spacing": "0.02em" }, letters));
   if (hasBridge) {
-    badgeSvg.append(svg("circle", { cx: 23, cy: 5, r: 3.4, fill: "#047857", stroke: "#ffffff", "stroke-width": 1.4 }));
+    badgeSvg.append(svg("rect", { x: 20, y: 1.5, width: 6.5, height: 6.5, fill: "#14161a", stroke: "#fcfbf8", "stroke-width": 1.4 }));
   }
   return badgeSvg;
 }
@@ -178,7 +178,7 @@ function miniDonut(ratio, stroke) {
   const r = 9;
   const c = 2 * Math.PI * r;
   const ring = svg("svg", { class: "kpi-donut", viewBox: "0 0 24 24", width: 22, height: 22, "aria-hidden": "true" },
-    svg("circle", { cx: 12, cy: 12, r, fill: "none", stroke: "#e3e7ed", "stroke-width": 3 }));
+    svg("circle", { cx: 12, cy: 12, r, fill: "none", stroke: "#cfc9bc", "stroke-width": 3 }));
   if (clamped > 0) ring.append(svg("circle", { cx: 12, cy: 12, r, fill: "none", stroke, "stroke-width": 3, "stroke-linecap": "round", "stroke-dasharray": `${(c * clamped).toFixed(1)} ${c.toFixed(1)}`, transform: "rotate(-90 12 12)" }));
   return ring;
 }
@@ -485,8 +485,8 @@ export class BeaconUI {
     };
     $("#dir-health").replaceChildren(
       h("div", { class: "kpis" },
-        stat(reachable, "Reachable", "tone-reach", `${pct(reachable)} CORS-reachable`, "#1d4ed8"),
-        stat(bridges, "Bridge", "tone-good", "Readable sites that declare a bridge with an actions module", "#047857"),
+        stat(reachable, "Reachable", "tone-reach", `${pct(reachable)} CORS-reachable`, "#0a6b4b"),
+        stat(bridges, "Bridge", "tone-good", "Readable sites that declare a bridge with an actions module", "#14161a"),
         h("button", {
           type: "button",
           class: "kpi kpi-btn tone-policy",
@@ -494,8 +494,8 @@ export class BeaconUI {
           "aria-pressed": "false",
           title: `${closedTotal} indexed sites (${census.policies.closed} of ${census.tiers.reachable} official reachable) declare peer_policy.mode: "closed". Click to filter.`,
           on: { click: () => BeaconUI.setHealthFilter({ closedPolicy: true }) },
-        }, miniDonut(closedTotal / total, "#111827"), h("span", { class: "kpi-stack" }, h("span", { class: "kpi-n mono" }, String(closedTotal)), h("span", { class: "kpi-label" }, "Closed policy"))),
-        stat(issueCount, "Issues", "tone-bad", issueBreakdown, "#b91c1c"),
+        }, miniDonut(closedTotal / total, "#14161a"), h("span", { class: "kpi-stack" }, h("span", { class: "kpi-n mono" }, String(closedTotal)), h("span", { class: "kpi-label" }, "Closed policy"))),
+        stat(issueCount, "Issues", "tone-bad", issueBreakdown, "#b42318"),
       ),
       h("div", { class: "bar-row" },
         h("div", { class: "seg-bar", role: "img", "aria-label": segments.map((s) => `${s.n} ${s.label}`).join(", ") },

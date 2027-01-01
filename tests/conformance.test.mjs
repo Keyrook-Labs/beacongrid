@@ -103,7 +103,7 @@ test("design hygiene: neutral elevation only; no glow, gradients, glass blur, ne
     [/#(7c3aed|8b5cf6|a855f7|6d28d9|9333ea|22d3ee|06b6d4|00ffff|0ff\b|c084fc|d946ef)/i, "neon purple/cyan"],
   ];
   const palettes = {
-    "site/styles.css": ["#f6f7f9", "#ffffff", "#d5dbe3", "#111827", "#047857", "#1d4ed8", "#b45309", "#b91c1c"],
+    "site/styles.css": ["#f3f1eb", "#fcfbf8", "#eae6dc", "#cfc9bc", "#9b9486", "#14161a", "#0a6b4b", "#9a5b13", "#b42318"],
     "demo-shop/styles.css": ["#f6f3ee", "#ffffff", "#111827", "#047857", "#1d4ed8", "#b45309", "#b91c1c"],
   };
   for (const [file, palette] of Object.entries(palettes)) {
