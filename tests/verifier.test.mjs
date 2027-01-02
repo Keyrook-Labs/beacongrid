@@ -38,7 +38,10 @@ test("Fieldcraft Optical scores 98/100 and is Attested: only loopback HTTP costs
   assert.deepEqual(lost, ["transport"]);
   assert.equal(p.networkUrl, "http://localhost:8083/fieldcraft");
   assert.equal(p.attestation.ok, true);
-  assert.equal(p.attestation.subjects.length, 7);
+  assert.equal(p.attestation.subjects.length, 9);
+  assert.equal(p.interop.a2a, true);
+  assert.equal(p.interop.nanda, true);
+  assert.deepEqual(p.interop.brokenDeclared, []);
 });
 
 test("public files are fetched without credentials", async () => {
@@ -282,4 +285,20 @@ test("disallowed URL schemes in networks[0].hocon and actions.bridge are refused
   }, spy);
   assert.equal(scope, null);
   assert.equal(spy.requests.length, 0);
+});
+
+test("verifier flags broken declared manifest.nanda A2A/NANDA links without false positives", async () => {
+  const baseFetch = fakeFetch();
+  const fetchMissing = async (url, init) => {
+    if (String(url).endsWith("agent-card.json") || String(url).endsWith("agentfacts.json")) {
+      return new Response("Not Found", { status: 404, headers: { "access-control-allow-origin": "*" } });
+    }
+    return baseFetch(url, init);
+  };
+  const p = await probe(FIELDCRAFT, fetchMissing);
+  assert.equal(p.interop.declaredNanda, true);
+  assert.equal(p.interop.a2a, false);
+  assert.equal(p.interop.nanda, false);
+  assert.deepEqual(p.interop.brokenDeclared, [".well-known/agent-card.json", ".well-known/agentfacts.json"]);
+  assert.match(p.checks.find((c) => c.id === "discovery").detail, /declared manifest\.nanda link missing\/invalid/);
 });

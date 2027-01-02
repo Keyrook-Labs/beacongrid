@@ -70,19 +70,6 @@ for (const file of ["beacongrid-passport.js", "README.md"]) await cp(path.join(R
 await writeFile(path.join(DOCS, ".nojekyll"), "");
 if (!beaconGridOnly) {
   await cp(path.join(ROOT, "demo-shop"), docsPartner, { recursive: true });
-  await writeFile(path.join(docsPartner, "_headers"), [
-    "/*",
-    "  Access-Control-Allow-Origin: *",
-    "  Access-Control-Allow-Methods: GET, HEAD, OPTIONS",
-    "  Access-Control-Allow-Headers: Content-Type",
-    "",
-    "/runtime/sandbox-worker.js",
-    "  Content-Security-Policy: default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'",
-    "",
-    "/bridge/action-bridge.html",
-    "  Content-Security-Policy: frame-ancestors *",
-    "",
-  ].join("\n"));
 }
 
 const partnerTarget = partnerBaseUrl

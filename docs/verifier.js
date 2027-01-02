@@ -299,14 +299,33 @@ export async function probeSite(input, { fetch: fetchImpl = globalThis.fetch, br
   };
   const networkHref = networkPath ? httpUrl(net.hocon) : null;
   const invalidNetworkUrl = Boolean(networkPath && !networkHref);
-  const [networkFile, linksFile, mcpFile, wellKnownFile, attestationFile] = await Promise.all([
+  const nandaDecl = manifest.nanda && typeof manifest.nanda === "object" && !Array.isArray(manifest.nanda) ? manifest.nanda : null;
+  const sameSiteRel = (raw, fallback) => {
+    if (typeof raw !== "string" || !raw.trim()) return { href: rel(fallback), rel: fallback, declared: false };
+    const resolved = httpUrl(raw);
+    if (!resolved || new URL(resolved).origin !== origin) return { href: null, rel: raw.trim(), declared: true };
+    return { href: resolved, rel: raw.trim().replace(/^\.\//, ""), declared: true };
+  };
+  const cardTarget = sameSiteRel(nandaDecl?.agent_card, ".well-known/agent-card.json");
+  const factsTarget = sameSiteRel(nandaDecl?.agent_facts, ".well-known/agentfacts.json");
+  const [networkFile, linksFile, mcpFile, wellKnownFile, attestationFile, agentCardFile, agentFactsFile] = await Promise.all([
     networkHref ? fetchFile(networkHref) : Promise.resolve(null),
     fetchFile(rel("links.json")),
     fetchFile(rel("agent-mcp.json")),
     fetchFile(rel(".well-known/nsdeploy.json")),
     fetchFile(rel("attestation.json")),
+    cardTarget.href ? fetchFile(cardTarget.href) : Promise.resolve(null),
+    factsTarget.href ? fetchFile(factsTarget.href) : Promise.resolve(null),
   ]);
-  Object.assign(passport.files, { network: tidy(networkFile), links: tidy(linksFile), agentMcp: tidy(mcpFile), wellKnown: tidy(wellKnownFile), attestation: tidy(attestationFile) });
+  Object.assign(passport.files, {
+    network: tidy(networkFile),
+    links: tidy(linksFile),
+    agentMcp: tidy(mcpFile),
+    wellKnown: tidy(wellKnownFile),
+    attestation: tidy(attestationFile),
+    agentCard: tidy(agentCardFile),
+    agentFacts: tidy(agentFactsFile),
+  });
 
   const network = parseJson(networkFile);
   passport.integrity = inspectNetworkIntegrity(manifest, network);
@@ -345,8 +364,29 @@ export async function probeSite(input, { fetch: fetchImpl = globalThis.fetch, br
   else put("links", "warn", linksFile.ok ? "links.json is not a peer-link map." : `links.json: ${linksFile.error}`);
 
   const discovery = [parseJson(mcpFile) && "agent-mcp.json", parseJson(wellKnownFile) && ".well-known/nsdeploy.json"].filter(Boolean);
-  if (discovery.length) put("discovery", "pass", `Publishes ${discovery.join(" and ")}.`);
-  else put("discovery", "warn", "No agent-mcp.json or .well-known/nsdeploy.json (optional in the spec).");
+  const parsedCard = parseJson(agentCardFile);
+  const parsedFacts = parseJson(agentFactsFile);
+  const hasA2a = Boolean(parsedCard && typeof parsedCard.name === "string" && Array.isArray(parsedCard.skills) && parsedCard.skills.length > 0);
+  const hasNanda = Boolean(parsedFacts && typeof parsedFacts.id === "string" && typeof parsedFacts.agent_name === "string" && parsedFacts.endpoints && typeof parsedFacts.endpoints === "object");
+  const brokenInterop = [];
+  if (cardTarget.declared && !hasA2a) brokenInterop.push(cardTarget.rel);
+  if (factsTarget.declared && !hasNanda) brokenInterop.push(factsTarget.rel);
+  passport.interop = {
+    a2a: hasA2a,
+    a2aSkills: hasA2a ? parsedCard.skills.length : 0,
+    nanda: hasNanda,
+    declaredNanda: Boolean(cardTarget.declared || factsTarget.declared),
+    brokenDeclared: brokenInterop,
+  };
+  const interopLabels = [hasA2a && "A2A agent-card.json", hasNanda && "NANDA agentfacts.json"].filter(Boolean);
+  const interopNote = interopLabels.length
+    ? ` · ${interopLabels.join(" + ")} verified`
+    : brokenInterop.length
+      ? ` · declared manifest.nanda link missing/invalid: ${brokenInterop.join(", ")}`
+      : "";
+  if (discovery.length) put("discovery", "pass", `Publishes ${discovery.join(" and ")}${interopNote}.`);
+  else if (interopLabels.length) put("discovery", "pass", `Publishes ${interopLabels.join(" and ")}.`);
+  else put("discovery", "warn", `No agent-mcp.json or .well-known/nsdeploy.json (optional in the spec)${interopNote}.`);
 
   // 4. The action bridge: which actions does it share with this origin?
   passport.declaredActions = Array.isArray(manifest.actions?.agentTools) ? manifest.actions.agentTools.slice(0, 40).map(String) : [];

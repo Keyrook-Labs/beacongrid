@@ -1,10 +1,30 @@
-/*
+# Headers for Netlify, Cloudflare Pages and compatible static hosts.
+# bridge/ must stay frameable for cross-origin action-bridge calls.
+/agent-manifest.json
   Access-Control-Allow-Origin: *
-  Access-Control-Allow-Methods: GET, HEAD, OPTIONS
-  Access-Control-Allow-Headers: Content-Type
-
+/fieldcraft.network.json
+  Access-Control-Allow-Origin: *
+/links.json
+  Access-Control-Allow-Origin: *
+/agent-mcp.json
+  Access-Control-Allow-Origin: *
+/.well-known/nsdeploy.json
+  Access-Control-Allow-Origin: *
+/.well-known/nsdeploy-agent.json
+  Access-Control-Allow-Origin: *
+/.well-known/agent-card.json
+  Access-Control-Allow-Origin: *
+/.well-known/agentfacts.json
+  Access-Control-Allow-Origin: *
+/attestation.json
+  Access-Control-Allow-Origin: *
+/fieldcraft.hocon
+  Access-Control-Allow-Origin: *
+/site-actions.js
+  Access-Control-Allow-Origin: *
+/bridge/agent-manifest.json
+  Access-Control-Allow-Origin: *
+/bridge/bridge-actions.js
+  Access-Control-Allow-Origin: *
 /runtime/sandbox-worker.js
   Content-Security-Policy: default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'
-
-/bridge/action-bridge.html
-  Content-Security-Policy: frame-ancestors *

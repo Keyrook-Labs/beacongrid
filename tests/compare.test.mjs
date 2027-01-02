@@ -52,7 +52,7 @@ test("security differences: peer policy, bridge scope and attestation, each with
   assert.deepEqual([fact(cmp, "bridge").a.detail, fact(cmp, "bridge").a.full], ["2 shared reads, no writes", "Shared reads: list_calibration_services, estimate_turnaround"]);
   assert.match(fact(cmp, "bridge").b.detail, /reserve_job_ticket \(irreversible\)/);
   assert.deepEqual([fact(cmp, "attestation").a.summary, fact(cmp, "attestation").b.summary], ["Verified", "None published"]);
-  assert.match(fact(cmp, "attestation").a.detail, /^Key sha256:[0-9a-f]{12}… · 7 files match$/);
+  assert.match(fact(cmp, "attestation").a.detail, /^Key sha256:[0-9a-f]{12}… · 9 files match$/);
   assert.match(fact(cmp, "attestation").a.full, /^ECDSA P-256 by Fieldcraft Optical · sha256:[0-9a-f]{64}$/);
   assert.equal(fact(cmp, "transport").leader, "b", "HTTPS beats loopback HTTP");
   assert.deepEqual(cmp.differingChecks, ["transport", "peer_policy", "caller_origins", "attestation"]);

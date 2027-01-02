@@ -1,0 +1,71 @@
+{
+  "protocolVersion": "0.3.0",
+  "name": "Fieldcraft Optical Bench",
+  "description": "Callable cross-origin Open Agentic Website for precision camera calibration, sensor cleaning, rangefinder alignment, and shutter bench quotes built with agentify-dom.",
+  "url": "https://fieldcraft-optical.pages.dev/",
+  "version": "1.0.0",
+  "provider": {
+    "organization": "Fieldcraft Optical (Keyrook Labs)",
+    "url": "https://github.com/Keyrook-Labs/beacongrid"
+  },
+  "documentationUrl": "https://github.com/Keyrook-Labs/beacongrid",
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false,
+    "stateTransitionHistory": true
+  },
+  "defaultInputModes": [
+    "text/plain",
+    "application/json"
+  ],
+  "defaultOutputModes": [
+    "text/plain",
+    "application/json"
+  ],
+  "skills": [
+    {
+      "id": "list_calibration_services",
+      "name": "List Optical Calibration Services",
+      "description": "Read published lens autofocus calibration, sensor cleaning, rangefinder alignment, and shutter bench prices.",
+      "tags": ["optical", "catalog", "read-only"]
+    },
+    {
+      "id": "estimate_turnaround",
+      "name": "Estimate Bench Turnaround & Price",
+      "description": "Compute deterministic repair turnaround dates and itemized standard or rush bench estimates.",
+      "tags": ["optical", "quote", "read-only"]
+    },
+    {
+      "id": "get_ticket_state",
+      "name": "Inspect Job Ticket State",
+      "description": "Read current camera service lines and totals in the visitor's browser-local ticket.",
+      "tags": ["ticket", "read-only"]
+    },
+    {
+      "id": "add_ticket_item",
+      "name": "Add Service Item to Ticket",
+      "description": "Add a camera body or lens service item to the active job ticket.",
+      "tags": ["ticket", "write"]
+    },
+    {
+      "id": "adjust_ticket_line",
+      "name": "Adjust Ticket Quantity or Rush",
+      "description": "Update quantities or rush priority for an existing bench service line.",
+      "tags": ["ticket", "write"]
+    },
+    {
+      "id": "reserve_job_ticket",
+      "name": "Reserve Bench Drop-Off Slot",
+      "description": "Visitor-confirmed irreversible step creating a local bench reservation receipt.",
+      "tags": ["ticket", "irreversible"]
+    }
+  ],
+  "oaw": {
+    "profile": "mvp-0.3",
+    "manifest": "./agent-manifest.json",
+    "network": "./fieldcraft.network.json",
+    "links": "./links.json",
+    "attestation": "./attestation.json",
+    "agentFacts": "./.well-known/agentfacts.json"
+  }
+}

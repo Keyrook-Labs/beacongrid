@@ -47,6 +47,8 @@ export const ATTESTED = (site) => [
   `${site.network}.network.json`,
   "links.json",
   "agent-mcp.json",
+  ".well-known/agent-card.json",
+  ".well-known/agentfacts.json",
   "bridge/agent-manifest.json",
   "bridge/bridge-actions.js",
   "site-actions.js",

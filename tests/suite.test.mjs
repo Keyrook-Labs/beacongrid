@@ -79,7 +79,7 @@ test("a run probes all three, calls one shared read each, and scores them in ord
   assert.deepEqual(rows.map((r) => r.call.action), ["search_agent_directory", "list_calibration_services", "get_carrier_lanes"]);
   assert.ok(rows.every((r) => r.call.status === "ok" && r.call.roundTripMs >= 0));
   assert.deepEqual(rows[1].reads, ["list_calibration_services", "estimate_turnaround"]);
-  assert.deepEqual([rows[1].attestation.status, rows[1].attestation.files, rows[1].attestation.matching], ["verified", 7, 7]);
+  assert.deepEqual([rows[1].attestation.status, rows[1].attestation.files, rows[1].attestation.matching], ["verified", 9, 9]);
   assert.equal(rows[2].reason, `The attestation names http://localhost:8083, http://127.0.0.1:8083, not ${HARBOR}.`);
   assert.deepEqual(results.map((r) => [r.trace.targetOrigin, r.trace.originSeen, r.trace.callerOrigin === r.trace.targetOrigin]), [
     [CALLER, true, true],

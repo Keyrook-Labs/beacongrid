@@ -1,0 +1,65 @@
+{
+  "protocolVersion": "0.3.0",
+  "name": "BeaconGrid Discovery Agent",
+  "description": "Trust registry, live 11-check capability prober, ECDSA P-256 attestation verifier, TOFU Trusted Peers Ledger, and agentify-dom reference implementation for the Open Agentic Web.",
+  "url": "https://keyrook-labs.github.io/beacongrid/",
+  "version": "1.0.0",
+  "provider": {
+    "organization": "Keyrook Labs",
+    "url": "https://github.com/Keyrook-Labs/beacongrid"
+  },
+  "documentationUrl": "https://github.com/Keyrook-Labs/beacongrid",
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false,
+    "stateTransitionHistory": true
+  },
+  "defaultInputModes": [
+    "text/plain",
+    "application/json"
+  ],
+  "defaultOutputModes": [
+    "text/plain",
+    "application/json"
+  ],
+  "skills": [
+    {
+      "id": "search_agent_directory",
+      "name": "Search Open Agentic Web Directory",
+      "description": "Filter and rank 486 indexed Open Agentic Websites by capability, category, reachability, bridge status, and peer policy.",
+      "tags": ["directory", "discovery", "read-only"]
+    },
+    {
+      "id": "get_registry_state",
+      "name": "Read Registry & Ledger State",
+      "description": "Return the active directory filters, latest Trust Passport, and local Trusted Peers Ledger version.",
+      "tags": ["registry", "ledger", "read-only"]
+    },
+    {
+      "id": "probe_agent_site",
+      "name": "Live 11-Check Trust Passport Probe",
+      "description": "Probe any HTTPS Open Agentic Website live from the browser: CORS, manifest, network integrity, bridge scope, and ECDSA P-256 attestation.",
+      "tags": ["verifier", "trust", "ecdsa", "read-only"]
+    },
+    {
+      "id": "preview_trust_pin",
+      "name": "Preview TOFU Trust Pin",
+      "description": "Inspect the exact manifest SHA-256, SRI pin, and publisher key fingerprint before pinning a peer in the browser ledger.",
+      "tags": ["tofu", "pin", "preview"]
+    },
+    {
+      "id": "commit_trust_pin",
+      "name": "Commit Signed TOFU Trust Pin",
+      "description": "Visitor-confirmed irreversible step pinning a verified peer key fingerprint and manifest hash into the browser's Trusted Peers Ledger.",
+      "tags": ["tofu", "irreversible", "ledger"]
+    }
+  ],
+  "oaw": {
+    "profile": "mvp-0.3",
+    "manifest": "./agent-manifest.json",
+    "network": "./beacongrid.network.json",
+    "links": "./links.json",
+    "attestation": "./attestation.json",
+    "agentFacts": "./.well-known/agentfacts.json"
+  }
+}

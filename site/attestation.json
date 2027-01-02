@@ -9,7 +9,7 @@
     "http://127.0.0.1:8082",
     "http://localhost:8082"
   ],
-  "issuedAt": "2027-01-02T04:20:32.018Z",
+  "issuedAt": "2027-01-02T04:44:18.797Z",
   "publicKeyJwk": {
     "crv": "P-256",
     "kty": "EC",
@@ -19,8 +19,16 @@
   "keyFingerprint": "sha256:97d5333cf5c4c614ddf0832e851dec8f3b3482f995b9a63da19cce842e07368b",
   "subjects": [
     {
+      "path": ".well-known/agent-card.json",
+      "sha256": "a55ea2a6110b8f681d179a2d18771a1437320a1fc8c140ea4809c9e2a5109c54"
+    },
+    {
+      "path": ".well-known/agentfacts.json",
+      "sha256": "4e9ad9a53967d774e884d4bdcf646d90fb59ad10fabdcf8caef27c3de9aa9bac"
+    },
+    {
       "path": "agent-manifest.json",
-      "sha256": "9b3a92e4d2594d4bcb46add5aa605212b680718d72eca62477b3b2ef9eee4d03"
+      "sha256": "a9807ae847dabf59a7b26715a9a6162ef774656baa68d57094649277e1d14a0f"
     },
     {
       "path": "agent-mcp.json",
@@ -47,5 +55,5 @@
       "sha256": "a564cb3e5b9bbbad7bf18750d2085c19fcd83b53dcaa176f3734108380545f7a"
     }
   ],
-  "signature": "OAjYSijiUrqkAqdscPMJ6gSCvOxGF8TS76MfDY2idf96cRNlqi4bfKUiSwdKH-zjBbS_UonrBlZMEWuKmMaOzw"
+  "signature": "Eun1f2s9N_EguIGrioBakUU-lhe6l77w5Z1RzObMz3je9-GnCnf0H0IPB0i77VCon6CBWIsVNHqQaUtndTmPNQ"
 }

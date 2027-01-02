@@ -8,7 +8,7 @@
   "origins": [
     "https://keyrook-labs.github.io"
   ],
-  "issuedAt": "2027-01-02T04:20:33.595Z",
+  "issuedAt": "2027-01-02T04:44:19.105Z",
   "publicKeyJwk": {
     "crv": "P-256",
     "kty": "EC",
@@ -18,8 +18,16 @@
   "keyFingerprint": "sha256:97d5333cf5c4c614ddf0832e851dec8f3b3482f995b9a63da19cce842e07368b",
   "subjects": [
     {
+      "path": ".well-known/agent-card.json",
+      "sha256": "a55ea2a6110b8f681d179a2d18771a1437320a1fc8c140ea4809c9e2a5109c54"
+    },
+    {
+      "path": ".well-known/agentfacts.json",
+      "sha256": "4e9ad9a53967d774e884d4bdcf646d90fb59ad10fabdcf8caef27c3de9aa9bac"
+    },
+    {
       "path": "agent-manifest.json",
-      "sha256": "a1f81b50bf0226bfd4846af669006f9b5c70500856a52066ada19f7aa8dbfe05"
+      "sha256": "a1a7d1723906ef09e7dd72362eb88f90818699cf69040c2caf3b665d1e936b8a"
     },
     {
       "path": "agent-mcp.json",
@@ -46,5 +54,5 @@
       "sha256": "a564cb3e5b9bbbad7bf18750d2085c19fcd83b53dcaa176f3734108380545f7a"
     }
   ],
-  "signature": "cIGsIB3duB9V4qpLyMRMyEuBdC31bhlJqjOXKr99ANudxlQcQy9uQX_2IzYtiKh7viy-jPViFns-bUBO4u1YPw"
+  "signature": "fNLuczlKMmgz8EGo61jNnswReZ1NVX2VfpVxxVQ78g2XqMU8vWY9MCSl21VhpSFc9O0hwH2VjfnuyMP-zhKkpQ"
 }
