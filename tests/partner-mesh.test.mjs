@@ -5,7 +5,8 @@ import test from "node:test";
 import { generateSigningKeys, signManifestAttestation } from "../site/lib/agentify-dom.js";
 import { formatMeshMarkdown, formatMeshSummary, inspectNetworkIntegrity, probePartnerMesh, renderMeshTopologySvg } from "../site/partner-mesh.js";
 import { probeSite } from "../site/verifier.js";
-import { BEACONGRID, FIELDCRAFT, fakeFetch, fieldcraftBridge, partnerLabels } from "./helpers.mjs";
+import { HOSTED } from "../scripts/paths.mjs";
+import { BEACONGRID, FIELDCRAFT, fakeFetch, fieldcraftBridge, partnerLabels, readJson } from "./helpers.mjs";
 
 const ORIGIN = "https://origin.example";
 const manifest = { networks: [{ front_man: "front" }], peer_policy: { mode: "closed" }, allowed_peers: [] };
@@ -95,6 +96,60 @@ test("mesh probes merge three declarations, prefer network paths, and distinguis
   assert.equal(formatMeshSummary(mesh), "3/3 reachable · 2 mutual");
 });
 
+test("hosted BeaconGrid counts all five sites and verifies PortDesk's same-origin network backlink", async () => {
+  const origin = new URL(HOSTED.pages).origin;
+  const portdesk = `${origin}/portdesk/`;
+  const passport = {
+    origin, base: HOSTED.pages,
+    manifest: await readJson("docs/agent-manifest.json"),
+    network: await readJson("docs/beacongrid.network.json"),
+    links: [`${portdesk}portdesk?duplicate#fragment`, portdesk, `${HOSTED.pages}beacongrid`],
+  };
+  const seen = [];
+  const fetch = async (url) => {
+    seen.push(url);
+    if (url === `${portdesk}agent-manifest.json`) return Response.json({
+      ...manifest, allowed_peers: [origin], networks: [{ front_man: "desk", hocon: "./portdesk.network.json" }],
+    });
+    if (url === `${portdesk}portdesk.network.json`) return Response.json({ tools: [agent("desk", [`${HOSTED.pages}beacongrid`])] });
+    if (url.endsWith("/agent-manifest.json")) return Response.json({ ...manifest, actions: { bridge: "./bridge/action-bridge.html" } });
+    return new Response(null, { status: 404 });
+  };
+  const mesh = await probePartnerMesh(passport, { fetch });
+  const labels = partnerLabels(HOSTED.partner);
+  assert.deepEqual(mesh.edges.map((edge) => edge.toUrl), Object.keys(labels));
+  assert.deepEqual(mesh.edges.map((edge) => edge.label), Object.values(labels));
+  assert.equal(seen.filter((url) => url.endsWith("/agent-manifest.json")).length, 5);
+  assert.equal(formatMeshSummary(mesh), "5/5 reachable · 1 mutual · 4 providers");
+  const peer = mesh.edges.find((edge) => edge.toBase === portdesk);
+  assert.equal(peer.reciprocity, "mutual");
+  assert.equal(peer.fromOrigin, peer.toOrigin);
+  assert.ok(formatMeshMarkdown(mesh).includes(`| ${portdesk} | reachable | closed | mutual |`));
+  const svg = renderMeshTopologySvg(mesh);
+  assert.match(svg, />keyrook-labs\.github\.io\/beacongrid<\/text>/);
+  assert.match(svg, />keyrook-labs\.github\.io\/portdesk<\/text>/);
+  assert.match(svg, />MUTUAL ↔<\/text>/);
+});
+
+test("same-host siblings stay distinct and a shared allowlist origin or an unrelated backlink is not mutual", async () => {
+  const base = `${ORIGIN}/registry/`;
+  const a = `${ORIGIN}/a/`;
+  const b = `${ORIGIN}/b/`;
+  const fetch = async (url) => {
+    if (url.endsWith("/agent-manifest.json")) return Response.json({ ...manifest, allowed_peers: [ORIGIN] });
+    if (url === `${a}links.json`) return Response.json({ back: `${base}main?x=1#ignored` });
+    if (url === `${b}links.json`) return Response.json({ back: `${a}main` });
+    return new Response(null, { status: 404 });
+  };
+  const mesh = await probePartnerMesh({
+    origin: ORIGIN, base: `${ORIGIN}/registry?x#y`,
+    integrity: { reachablePartners: [`${base}main`, `${a}main`, `${a}other`, `${b}main`] },
+    links: [a, `${b}agent-manifest.json`], allowedPeers: [ORIGIN, base, b],
+  }, { fetch });
+  assert.equal(mesh.base, base);
+  assert.deepEqual(mesh.edges.map((edge) => [edge.toBase, edge.reciprocity]), [[a, "mutual"], [b, "one-way"]]);
+});
+
 test("mesh distinguishes CORS-blocked responses, connection failures and invalid manifests", async () => {
   const cors = "https://cors.example";
   const down = "https://down.example";
@@ -164,6 +219,32 @@ test("mesh combines mutual peers and closed read-only providers into a verified 
   assert.equal(mesh.providerCount, 1);
   assert.equal(mesh.verdict, "verified");
   assert.equal(formatMeshSummary(mesh), "2/2 reachable · 1 mutual · 1 provider");
+});
+
+test("SVG node labels preserve Fieldcraft, ellipsize long names and reserve space inside both borders", () => {
+  const host = "very-long-subdomain-".repeat(3) + "example.com";
+  const svg = renderMeshTopologySvg({
+    origin: `https://${host}`, peerPolicy: "open".repeat(20),
+    totalPeers: 2, reachableCount: 2, mutualCount: 1, providerCount: 1,
+    edges: [
+      { toOrigin: "https://fieldcraft-optical.pages.dev", manifestName: "Fieldcraft Optical", attested: true },
+      { toOrigin: `https://${host}`, manifestName: "Wide & <unsafe> " + "界".repeat(70) },
+    ],
+  });
+  assert.match(svg, />fieldcraft-optical\.pages\.dev<\/text>/);
+  assert.ok(svg.includes(`<title>${host} · unknown · Wide &amp; &lt;unsafe&gt;`));
+  assert.equal(svg.match(/…<\/text>/g)?.length, 4);
+  const groups = [...svg.matchAll(/<g data-(?:root|peer)-origin="[^"]*">([\s\S]*?)<\/g>/g)];
+  assert.equal(groups.length, 3);
+  for (const [, group] of groups) {
+    const [, left, width] = group.match(/<rect x="([\d.]+)"[^>]* width="([\d.]+)"/);
+    const lines = [...group.matchAll(/<text x="([\d.]+)"[^>]* textLength="([\d.]+)" lengthAdjust="spacingAndGlyphs">/g)];
+    assert.equal(lines.length, group.includes("PROBED ORIGIN") ? 3 : 2);
+    for (const [, x, length] of lines) {
+      assert.ok(Number(x) >= Number(left) + 10);
+      assert.ok(Number(x) + Number(length) <= Number(left) + Number(width) - 10);
+    }
+  }
 });
 
 test("renderMeshTopologySvg and formatMeshMarkdown render escaped directed SVG and Markdown", () => {

@@ -8,7 +8,7 @@
   "origins": [
     "https://keyrook-labs.github.io"
   ],
-  "issuedAt": "2027-01-02T02:10:43.523Z",
+  "issuedAt": "2027-01-02T04:20:33.595Z",
   "publicKeyJwk": {
     "crv": "P-256",
     "kty": "EC",
@@ -46,5 +46,5 @@
       "sha256": "a564cb3e5b9bbbad7bf18750d2085c19fcd83b53dcaa176f3734108380545f7a"
     }
   ],
-  "signature": "AxzSW9ghUEr65BuKJCFVC805xCfE4VQq8QbVls0OkLT0jZp8T-8DuDJO5HG6aulRTdoO8ls6I2n3nThszMfpAg"
+  "signature": "cIGsIB3duB9V4qpLyMRMyEuBdC31bhlJqjOXKr99ANudxlQcQy9uQX_2IzYtiKh7viy-jPViFns-bUBO4u1YPw"
 }

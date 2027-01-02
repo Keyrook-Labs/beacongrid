@@ -15,13 +15,25 @@ function peerUrl(value) {
   try {
     const url = new URL(value);
     if (url.username || url.password) return null;
+    url.search = "";
+    url.hash = "";
     return url.protocol === "https:" || LOOPBACK.has(url.hostname) ? url : null;
   } catch {
     return null;
   }
 }
 
-/** Check all declared tools and walk only the agents reachable from the front man. */
+// Network tools end in a network name. Site folders and public files can
+// also appear in links and allowlists, sometimes without a trailing slash.
+function siteBases(url, kind) {
+  const folder = new URL("./", url);
+  if (kind === "network" || url.pathname.endsWith("/") || /\.(?:json|html?)$/i.test(url.pathname)) return [folder];
+  const site = new URL(url.href);
+  site.pathname += "/";
+  return kind === "link" ? [folder, site] : [site, folder];
+}
+
+/** Check all declared tools and walk only the agents reachable from the front agent. */
 export function inspectNetworkIntegrity(manifest, network) {
   const networkReadable = Array.isArray(network?.tools);
   const tools = list(network?.tools);
@@ -71,7 +83,8 @@ export function inspectNetworkIntegrity(manifest, network) {
   }
 
   const ok = networkReadable && frontManValid && !duplicateAgents.length && !invalidToolRefs.length && !unlabelled.size && !unallowed.size;
-  return { ok, networkReadable, frontManValid, duplicateAgents, invalidToolRefs, reachablePartners, unlabelledPartners: [...unlabelled], unallowedPartners: [...unallowed] };
+  const partnerLabels = Object.fromEntries(reachablePartners.filter(labelled).map((ref) => [ref, labels[ref].trim().slice(0, 80)]));
+  return { ok, networkReadable, frontManValid, duplicateAgents, invalidToolRefs, reachablePartners, partnerLabels, unlabelledPartners: [...unlabelled], unallowedPartners: [...unallowed] };
 }
 
 // The published links.json map groups bindings under networks[networkName].
@@ -115,14 +128,27 @@ async function fetchJson(url, fetchImpl, timeoutMs, mode = "cors") {
   }
 }
 
-async function probeEdge(origin, { url, kind }, fetchImpl, timeoutMs) {
-  const edge = { fromOrigin: origin, toUrl: url.href, toOrigin: url.origin, status: "unreachable", peerPolicy: null, reciprocity: "unknown", attested: false, manifestName: null, reason: null };
-  const folder = new URL("./", url);
-  const site = url.pathname.endsWith("/") ? url : new URL(`${url.pathname}/`, url);
-  // A network URL ends in the network name. A link can also point to a site folder.
-  const namedFile = /\.(?:json|html?)$/i.test(url.pathname);
-  const bases = kind === "network" || namedFile || site.href === folder.href ? [folder]
-    : kind === "link" ? [folder, site] : [site, folder];
+async function hasBacklink(root, base, manifest, links, fetchImpl, timeoutMs) {
+  if (!root) return false;
+  const pointsBack = (value, kind) => {
+    const url = peerUrl(value);
+    return url && siteBases(url, kind).some((candidate) => candidate.href === root.href);
+  };
+  if (linkTargets(links).some((value) => pointsBack(value, "link"))) return true;
+  const allowed = list(manifest.allowed_peers).map(peerUrl).filter(Boolean);
+  if (allowed.some((url) => siteBases(url, "allowlist")[0].href === root.href)) return true;
+
+  // An origin-wide permission cannot identify a project on a shared host.
+  // Check the actual tool graph, restricted to the peer's own public folder.
+  if (base.origin !== root.origin && !allowed.some((url) => url.origin === root.origin && url.pathname === "/")) return false;
+  const path = manifest.networks?.[0]?.hocon ?? manifest.hocon;
+  if (typeof path !== "string" || !/^(?:\.\/)?[\w.-]+\.network\.json$/.test(path)) return false;
+  const network = await fetchJson(new URL(path, base), fetchImpl, timeoutMs);
+  return inspectNetworkIntegrity(manifest, network.value).reachablePartners.some((value) => pointsBack(value, "network"));
+}
+
+async function probeEdge(root, { url, bases, label }, fetchImpl, timeoutMs) {
+  const edge = { fromOrigin: root?.origin ?? null, toUrl: url.href, toOrigin: url.origin, toBase: bases[0].href, label, status: "unreachable", peerPolicy: null, reciprocity: "unknown", attested: false, manifestName: null, reason: null };
   let base, file;
   for (const candidate of bases) {
     base = candidate;
@@ -138,7 +164,7 @@ async function probeEdge(origin, { url, kind }, fetchImpl, timeoutMs) {
 
   const manifest = file.value;
   const [links, signed] = await Promise.all(["links.json", "attestation.json"].map((path) => fetchJson(new URL(path, base), fetchImpl, timeoutMs)));
-  const reverse = [...list(manifest.allowed_peers), ...linkTargets(links.value)].some((value) => peerUrl(value)?.origin === origin);
+  const reverse = await hasBacklink(root, base, manifest, links.value, fetchImpl, timeoutMs);
   const peerPolicy = typeof manifest.peer_policy?.mode === "string" ? manifest.peer_policy.mode : "undeclared";
   const isClosedProvider = !reverse && peerPolicy === "closed" && list(manifest.allowed_peers).length === 0 && typeof manifest.actions?.bridge === "string" && Boolean(manifest.actions.bridge.trim());
   const reciprocity = reverse ? "mutual" : isClosedProvider ? "provider" : links.kind === "ok" || links.status === 404 || links.status === 410 ? "one-way" : "unknown";
@@ -151,34 +177,55 @@ async function probeEdge(origin, { url, kind }, fetchImpl, timeoutMs) {
   }
   const name = manifest.brand || manifest.networks?.[0]?.name || manifest.name;
   const reason = isClosedProvider ? "Closed read-only service peer (allowed_peers: [], action bridge declared)." : "Read agent-manifest.json.";
-  return { ...edge, status: "reachable", peerPolicy, reciprocity, attested, manifestName: typeof name === "string" ? name.slice(0, 80) : null, reason };
+  return { ...edge, toBase: base.href, status: "reachable", peerPolicy, reciprocity, attested, manifestName: typeof name === "string" ? name.slice(0, 80) : null, reason };
 }
 
-/** Probe up to eight declared peer origins, preferring specific network URLs. */
+/** Probe up to eight sites. Bare allowlist origins supplement specific targets. */
 export async function probePartnerMesh(passport, { fetch: fetchImpl = globalThis.fetch, timeoutMs = TIMEOUT_MS } = {}) {
-  const origin = peerUrl(passport.origin || passport.base)?.origin ?? null;
+  const network = peerUrl(passport.networkUrl);
+  const site = peerUrl(passport.base) ?? network ?? peerUrl(passport.origin);
+  const root = site && siteBases(site, site === network ? "network" : "site")[0];
+  const origin = root?.origin ?? null;
   const peerPolicy = passport.peerPolicy ?? passport.manifest?.peer_policy?.mode ?? null;
   const integrity = passport.integrity ?? inspectNetworkIntegrity(passport.manifest ?? passport, passport.network);
   const targets = new Map();
+  const knownBase = (base) => base.href === root?.href || targets.has(base.href);
+  const seen = new Set([network?.href]);
+  const origins = new Set([origin]);
+  const bare = [];
   const add = (values, kind) => {
     for (const value of values) {
       const url = peerUrl(value);
-      if (!url || url.origin === origin || targets.has(url.origin)) continue;
-      url.search = "";
-      url.hash = "";
-      targets.set(url.origin, { url, kind });
+      if (!url || seen.has(url.href)) continue;
+      seen.add(url.href);
+      if (kind === "allowlist" && url.pathname === "/") {
+        bare.push(url);
+        continue;
+      }
+      const bases = siteBases(url, kind);
+      if (knownBase(bases[0]) || (kind === "link" && bases.some(knownBase))) continue;
+      targets.set(bases[0].href, { url, bases, label: integrity.partnerLabels?.[value] });
+      origins.add(url.origin);
     }
   };
   add(list(integrity.reachablePartners), "network");
   add(linkTargets(passport.links), "link");
   add(list(passport.allowedPeers ?? passport.manifest?.allowed_peers), "allowlist");
-  const edges = await Promise.all([...targets.values()].slice(0, MAX_PEERS).map((target) => probeEdge(origin, target, fetchImpl, timeoutMs)));
+  for (const url of bare) {
+    if (!origins.has(url.origin)) targets.set(url.href, { url, bases: [url] });
+  }
+  const peers = [...targets.values()].slice(0, MAX_PEERS);
+  for (const peer of peers) {
+    // An ambiguous URL's fallback must never re-probe this site or a known peer.
+    peer.bases = peer.bases.filter((base, i) => !i || !knownBase(base));
+  }
+  const edges = await Promise.all(peers.map((target) => probeEdge(root, target, fetchImpl, timeoutMs)));
   const totalPeers = edges.length;
   const reachableCount = edges.filter((edge) => edge.status === "reachable").length;
   const mutualCount = edges.filter((edge) => edge.reciprocity === "mutual").length;
   const providerCount = edges.filter((edge) => edge.reciprocity === "provider").length;
   const verdict = !totalPeers ? "no-peers" : !reachableCount ? "unreachable" : reachableCount < totalPeers ? "partial" : mutualCount === totalPeers ? "mutual" : (mutualCount + providerCount) === totalPeers ? "verified" : "reachable";
-  return { origin, peerPolicy, integrity, totalPeers, reachableCount, mutualCount, providerCount, edges, verdict };
+  return { origin, base: root?.href, peerPolicy, integrity, totalPeers, reachableCount, mutualCount, providerCount, edges, verdict };
 }
 
 /** The matrix's badge text. A readable manifest, mutual links and closed read-only providers are reported separately. */
@@ -187,7 +234,7 @@ export function formatMeshSummary(mesh) {
   const providers = mesh.providerCount || 0;
   if (providers > 0) {
     return mesh.mutualCount > 0
-      ? `${mesh.reachableCount}/${mesh.totalPeers} reachable · ${mesh.mutualCount} mutual · ${providers} provider`
+      ? `${mesh.reachableCount}/${mesh.totalPeers} reachable · ${mesh.mutualCount} mutual · ${providers} provider${providers === 1 ? "" : "s"}`
       : `${mesh.reachableCount}/${mesh.totalPeers} reachable · ${providers} read-only provider${providers === 1 ? "" : "s"}`;
   }
   return `${mesh.reachableCount}/${mesh.totalPeers} reachable · ${mesh.mutualCount} mutual`;
@@ -202,12 +249,24 @@ function escapeXml(value) {
     .replace(/'/g, "&#39;");
 }
 
-function shortHost(origin) {
+function siteLabel(base) {
   try {
-    return new URL(origin).host;
+    const url = new URL(base);
+    return url.host + url.pathname.replace(/\/$/, "");
   } catch {
-    return String(origin || "unknown").replace(/^https?:\/\//i, "");
+    return String(base || "unknown").replace(/^https?:\/\//i, "");
   }
+}
+
+// Size each line in SVG units so the downloaded file and the inline graph
+// keep the same gutters even when the viewer substitutes a different font.
+function nodeText(value, x, y, width, size, fill, bold = false) {
+  const chars = Array.from(String(value).replace(/\s+/g, " ").trim());
+  const advance = size * 0.61;
+  const limit = Math.floor(width / advance);
+  if (chars.length > limit) chars.splice(limit - 1, Infinity, "…");
+  const length = (chars.length * advance).toFixed(1);
+  return `<text x="${x}" y="${y}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${size}" font-weight="${bold ? 700 : 400}" fill="${fill}" textLength="${length}" lengthAdjust="spacingAndGlyphs">${escapeXml(chars.join(""))}</text>`;
 }
 
 /**
@@ -216,21 +275,26 @@ function shortHost(origin) {
  */
 export function renderMeshTopologySvg(mesh) {
   const edges = list(mesh?.edges);
-  const rootLabel = shortHost(mesh?.origin || "origin");
+  const rootLabel = siteLabel(mesh?.base || mesh?.origin || "origin");
   const rootPolicy = String(mesh?.peerPolicy || "undeclared").toUpperCase();
+  const summary = formatMeshSummary(mesh || { totalPeers: 0 });
   const rowGap = 54;
   const padY = 24;
   const rows = Math.max(1, edges.length);
   const height = Math.max(122, padY * 2 + rows * rowGap);
-  const width = 640;
+  const width = 752;
   const rootX = 16;
-  const rootW = 208;
+  const rootW = 258;
   const rootH = 62;
   const rootY = Math.round((height - rootH) / 2);
   const rootCx = rootX + rootW;
   const rootCy = rootY + Math.round(rootH / 2);
-  const peerX = 398;
-  const peerW = 226;
+  const peerW = 284;
+  const peerX = width - rootX - peerW;
+  const tagX = peerX - 72;
+  const inset = 12;
+  const rootTextW = rootW - 2 * inset;
+  const peerTextW = peerW - 2 * inset;
   const peerH = 44;
 
   const palette = {
@@ -247,7 +311,7 @@ export function renderMeshTopologySvg(mesh) {
     const emptyY = Math.round((height - peerH) / 2);
     peerSvg.push(
       `<rect x="${peerX}" y="${emptyY}" width="${peerW}" height="${peerH}" rx="4" fill="#f8fafc" stroke="#cbd5e1" stroke-dasharray="4 3"/>`,
-      `<text x="${peerX + 12}" y="${emptyY + 26}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" fill="#64748b">No external HTTPS peers declared</text>`,
+      nodeText("No external HTTPS peers declared", peerX + inset, emptyY + 26, peerTextW, 11, "#64748b"),
     );
   } else {
     const blockH = edges.length * rowGap - 10;
@@ -260,23 +324,26 @@ export function renderMeshTopologySvg(mesh) {
           : edge.reciprocity === "mutual" ? "mutual"
             : edge.reciprocity === "provider" ? "provider" : "one-way";
       const st = palette[styleKey];
-      const midX1 = rootCx + 68;
-      const midX2 = peerX - 68;
+      // Fan out before the tags so no connector crosses another row's label.
+      const start = rootCy + (idx - (rows - 1) / 2) * Math.min(10, (rootH - 16) / rows);
+      const bend = (rootCx + tagX - 46) / 2;
       const markerStart = styleKey === "mutual" ? ' marker-start="url(#bg-arrow-rev)"' : "";
       const markerEnd = styleKey === "bad" ? "" : ` marker-end="url(#bg-arrow-${styleKey === "mutual" || styleKey === "provider" ? "ok" : "warn"})"`;
       edgeSvg.push(
-        `<path d="M ${rootCx} ${rootCy} C ${midX1} ${rootCy}, ${midX2} ${cy}, ${peerX - 4} ${cy}" fill="none" stroke="${st.stroke}" stroke-width="1.75"${st.dash}${markerStart}${markerEnd}/>`,
-        `<rect x="${rootCx + 42}" y="${Math.round((rootCy + cy) / 2) - 9}" width="92" height="17" rx="3" fill="${st.fill}" stroke="${st.stroke}" stroke-width="0.9"/>`,
-        `<text x="${rootCx + 88}" y="${Math.round((rootCy + cy) / 2) + 3}" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9" font-weight="700" fill="${st.text}">${escapeXml(st.tag)}</text>`,
+        `<path d="M ${rootCx} ${start} C ${bend} ${start}, ${bend} ${cy}, ${tagX - 46} ${cy} H ${peerX - 4}" fill="none" stroke="${st.stroke}" stroke-width="1.75"${st.dash}${markerStart}${markerEnd}/>`,
+        `<rect x="${tagX - 46}" y="${cy - 9}" width="92" height="17" rx="3" fill="${st.fill}" stroke="${st.stroke}" stroke-width="0.9"/>`,
+        `<text x="${tagX}" y="${cy + 3}" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9" font-weight="700" fill="${st.text}">${escapeXml(st.tag)}</text>`,
       );
-      const host = shortHost(edge.toOrigin || edge.toUrl);
+      const host = siteLabel(edge.toBase || edge.toOrigin || edge.toUrl);
       const badgeText = edge.attested ? "ECDSA P-256 ✓" : (edge.peerPolicy || "unknown");
-      const sub = edge.manifestName ? `${badgeText} · ${edge.manifestName.slice(0, 26)}` : badgeText;
+      const name = edge.label || edge.manifestName;
+      const sub = name ? `${badgeText} · ${name}` : badgeText;
       peerSvg.push(
         `<g data-peer-origin="${escapeXml(edge.toOrigin || "")}">`,
+        `<title>${escapeXml(host)} · ${escapeXml(sub)}</title>`,
         `<rect x="${peerX}" y="${y}" width="${peerW}" height="${peerH}" rx="4" fill="${st.fill}" stroke="${st.stroke}" stroke-width="1.2"/>`,
-        `<text x="${peerX + 10}" y="${y + 18}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="700" fill="#0f172a">${escapeXml(host.slice(0, 30))}</text>`,
-        `<text x="${peerX + 10}" y="${y + 34}" font-family="ui-sans-serif,system-ui,sans-serif" font-size="10" fill="${st.text}">${escapeXml(sub)}</text>`,
+        nodeText(host, peerX + inset, y + 18, peerTextW, 11, "#0f172a", true),
+        nodeText(sub, peerX + inset, y + 34, peerTextW, 9.5, st.text),
         `</g>`,
       );
     });
@@ -285,7 +352,7 @@ export function renderMeshTopologySvg(mesh) {
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="Directed partner mesh topology for ${escapeXml(rootLabel)}">`,
     `<title>Partner Mesh Topology · ${escapeXml(rootLabel)}</title>`,
-    `<desc>${escapeXml(formatMeshSummary(mesh || { totalPeers: 0 }))}</desc>`,
+    `<desc>${escapeXml(summary)}</desc>`,
     `<defs>`,
     `<marker id="bg-arrow-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#047857"/></marker>`,
     `<marker id="bg-arrow-rev" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 10 1 L 0 5 L 10 9 z" fill="#047857"/></marker>`,
@@ -294,11 +361,12 @@ export function renderMeshTopologySvg(mesh) {
     `<rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="4" fill="#ffffff" stroke="#e2e8f0"/>`,
     ...edgeSvg,
     `<g data-root-origin="${escapeXml(mesh?.origin || "")}">`,
+    `<title>${escapeXml(rootLabel)} · ${escapeXml(rootPolicy)} · ${escapeXml(summary)}</title>`,
     `<rect x="${rootX}" y="${rootY}" width="${rootW}" height="${rootH}" rx="4" fill="#f8fafc" stroke="#1d4ed8" stroke-width="1.5"/>`,
     `<rect x="${rootX}" y="${rootY}" width="${rootW}" height="4" rx="2" fill="#1d4ed8"/>`,
-    `<text x="${rootX + 12}" y="${rootY + 23}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="9" font-weight="700" fill="#1d4ed8">PROBED ORIGIN · ${escapeXml(rootPolicy)}</text>`,
-    `<text x="${rootX + 12}" y="${rootY + 41}" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11.5" font-weight="700" fill="#0f172a">${escapeXml(rootLabel.slice(0, 26))}</text>`,
-    `<text x="${rootX + 12}" y="${rootY + 55}" font-family="ui-sans-serif,system-ui,sans-serif" font-size="9.5" fill="#475569">${escapeXml(formatMeshSummary(mesh || { totalPeers: 0 }))}</text>`,
+    nodeText(`PROBED ORIGIN · ${rootPolicy}`, rootX + inset, rootY + 23, rootTextW, 9, "#1d4ed8", true),
+    nodeText(rootLabel, rootX + inset, rootY + 41, rootTextW, 11, "#0f172a", true),
+    nodeText(summary, rootX + inset, rootY + 55, rootTextW, 9.5, "#475569"),
     `</g>`,
     ...peerSvg,
     `</svg>`,
@@ -311,17 +379,17 @@ export function formatMeshMarkdown(mesh) {
   const lines = [
     "# BeaconGrid Directed Partner Mesh",
     "",
-    `- **Origin:** \`${safe(mesh?.origin || "unknown")}\``,
+    `- **Site:** \`${safe(mesh?.base || mesh?.origin || "unknown")}\``,
     `- **Peer policy:** ${safe(mesh?.peerPolicy || "undeclared")}`,
     `- **Summary:** ${safe(formatMeshSummary(mesh || { totalPeers: 0 }))} (\`${safe(mesh?.verdict || "unknown")}\`)`,
   ];
   const edges = list(mesh?.edges);
   if (!edges.length) {
-    lines.push("", "No external HTTPS partner origins declared.");
+    lines.push("", "No external HTTPS partner sites declared.");
   } else {
-    lines.push("", "| Target Origin | Status | Peer Policy | Reciprocity | Attestation |", "| --- | --- | --- | --- | --- |");
+    lines.push("", "| Target Site | Status | Peer Policy | Reciprocity | Attestation |", "| --- | --- | --- | --- | --- |");
     for (const edge of edges) {
-      lines.push(`| ${safe(edge.toOrigin)} | ${safe(edge.status)} | ${safe(edge.peerPolicy || "—")} | ${safe(edge.reciprocity)} | ${edge.attested ? "Verified (ECDSA P-256)" : "—"} |`);
+      lines.push(`| ${safe(edge.toBase || edge.toOrigin)} | ${safe(edge.status)} | ${safe(edge.peerPolicy || "—")} | ${safe(edge.reciprocity)} | ${edge.attested ? "Verified (ECDSA P-256)" : "—"} |`);
     }
   }
   return `${lines.join("\n")}\n`;

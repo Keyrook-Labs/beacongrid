@@ -1208,7 +1208,7 @@ export class BeaconUI {
       verifyMesh.disabled = true;
       verifyMesh.setAttribute("aria-expanded", "true");
       meshSlot.hidden = false;
-      meshSlot.replaceChildren(h("p", { class: "muted small", role: "status" }, "Checking declared partner origins…"));
+      meshSlot.replaceChildren(h("p", { class: "muted small", role: "status" }, "Checking declared partner sites…"));
       try {
         meshSlot.replaceChildren(BeaconUI.partnerMatrix(await probePartnerMesh(p)));
       } catch {
@@ -1243,7 +1243,7 @@ export class BeaconUI {
     const label = integrity?.unlabelledPartners.length || 0;
     const allow = integrity?.unallowedPartners.length || 0;
     const checks = [
-      [419, "Front man", integrity?.frontManValid, "The front man is missing or names an undeclared agent."],
+      [419, "Front agent", integrity?.frontManValid, "The front agent is missing or names an undeclared agent."],
       [417, "Unique agents", ready && !duplicate.length, `Repeated agent names: ${duplicate.join(", ")}.`],
       [421, "Tool refs", ready && !invalid, `${invalid} invalid tool ${invalid === 1 ? "reference" : "references"}.`],
       [487, "Delegated reachability", integrity?.frontManValid && !label && !allow, `${label} origins lack labels · ${allow} origins are outside the closed allowlist.`],
@@ -1273,8 +1273,8 @@ export class BeaconUI {
       }
     } catch {}
     const rows = mesh.edges.map((edge) => h("tr", {},
-      h("th", { scope: "row", class: "mono", title: edge.toUrl }, edge.toOrigin,
-        edge.manifestName ? h("span", { class: "mesh-peer-name" }, edge.manifestName) : null),
+      h("th", { scope: "row", class: "mono", title: edge.toUrl }, edge.toBase,
+        edge.label || edge.manifestName ? h("span", { class: "mesh-peer-name" }, edge.label || edge.manifestName) : null),
       h("td", { title: edge.reason }, badge(tone[edge.status], status[edge.status])),
       h("td", { class: "mesh-policy" }, edge.peerPolicy || "—"),
       h("td", { class: edge.reciprocity === "mutual" || edge.reciprocity === "provider" ? "ok-text" : "muted", title: edge.reciprocity === "provider" ? "Closed peer policy (allowed_peers: []) with declared action bridge — strict least privilege for a service peer." : null }, reciprocity[edge.reciprocity]),
@@ -1284,6 +1284,7 @@ export class BeaconUI {
       h("div", { class: "mesh-head" },
         h("div", { class: "mesh-head-title" },
           h("h3", { id: "mesh-title" }, "Directed Partner Mesh Matrix"),
+          mesh.totalPeers > 0 && mesh.reachableCount === mesh.totalPeers ? badge("ok", "Reachability PASS") : null,
           h("span", { class: "mono small muted" }, formatMeshSummary(mesh))),
         h("div", { class: "mesh-actions" },
           h("button", { type: "button", class: "secondary small", id: "copy-mesh-md", on: { click: async () => {
@@ -1297,8 +1298,8 @@ export class BeaconUI {
         feedback),
       svgEl ? h("div", { class: "mesh-topology", id: "mesh-topology-svg" }, svgEl) : null,
       h("table", { class: "mesh-table", "aria-labelledby": "mesh-title" },
-        h("thead", {}, h("tr", {}, ["Target Origin", "Status", "Peer Policy", "Reciprocity", "Attestation"].map((name) => h("th", { scope: "col" }, name)))),
-        h("tbody", {}, rows.length ? rows : h("tr", {}, h("td", { colspan: 5, class: "muted" }, "This passport declares no other partner origins.")))),
+        h("thead", {}, h("tr", {}, ["Target Site", "Status", "Peer Policy", "Reciprocity", "Attestation"].map((name) => h("th", { scope: "col" }, name)))),
+        h("tbody", {}, rows.length ? rows : h("tr", {}, h("td", { colspan: 5, class: "muted" }, "This passport declares no other partner sites.")))),
     );
   }
 
