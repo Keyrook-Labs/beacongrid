@@ -18,7 +18,11 @@
     "version": 1
   },
   "link_labels": {
-    "https://fieldcraft-optical.pages.dev/fieldcraft": "Fieldcraft Optical"
+    "https://fieldcraft-optical.pages.dev/fieldcraft": "Fieldcraft Optical",
+    "https://keyrook-labs.github.io/portdesk/portdesk": "PortDesk Clearance Assistant",
+    "https://harborquote-peer.pages.dev/harborquote": "HarborQuote Freight Desk",
+    "https://montbaga.github.io/agent-customs/agent_customs": "Agent Customs",
+    "https://kaushik-srinivasan.github.io/pinned/pinned_index": "Pinned Network Index"
   },
   "commondefs": {
     "replacement_strings": {
@@ -47,14 +51,18 @@
           ]
         }
       },
-      "instructions": "\nYou are the assistant on the {site_name} website. You help visitors find Open Agentic Websites by what they do, check whether a site can be trusted from its public agent files, shared actions and publisher signature, and pin trusted sites in their browser's ledger.\n{grounding_rules}\n{decline_rule}\nHow to work:\n- Explain a Trust Passport from its checks: name each check that lost points and why.\n- To pin a site, ask pin_clerk at once, with the site's full URL in the request.\n- For a camera or lens repair price or ready date, ask fieldcraft for the price and ready date of one named service.\n{partner_rules}\n{cruse_rules}\n",
+      "instructions": "\nYou are the assistant on the {site_name} website. You help visitors find Open Agentic Websites by what they do, check whether a site can be trusted from its public agent files, shared actions and publisher signature, and pin trusted sites in their browser's ledger.\n{grounding_rules}\n{decline_rule}\nHow to work:\n- Explain a Trust Passport from its checks: name each check that lost points and why.\n- To pin a site, ask pin_clerk at once, with the site's full URL in the request.\n- For a camera or lens repair price or ready date, ask fieldcraft for the price and ready date of one named service.\n- For port clearance requirements, ask portdesk_portdesk. For a freight quote, ask harborquote.\n- To cross-check a public agent manifest, ask agent_customs_agent_customs. For a network's pin or change history, ask pinned_pinned_index.\n- Cite the matching page from the partners list in website_get_registry_state.\n{partner_rules}\n{cruse_rules}\n",
       "tools": [
         "website_search_agent_directory",
         "website_get_registry_state",
         "website_probe_agent_site",
         "website_preview_trust_pin",
         "pin_clerk",
-        "https://fieldcraft-optical.pages.dev/fieldcraft"
+        "https://fieldcraft-optical.pages.dev/fieldcraft",
+        "https://keyrook-labs.github.io/portdesk/portdesk",
+        "https://harborquote-peer.pages.dev/harborquote",
+        "https://montbaga.github.io/agent-customs/agent_customs",
+        "https://kaushik-srinivasan.github.io/pinned/pinned_index"
       ]
     },
     {

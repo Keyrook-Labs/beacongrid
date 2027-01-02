@@ -9,7 +9,7 @@
     "http://127.0.0.1:8082",
     "http://localhost:8082"
   ],
-  "issuedAt": "2027-01-01T06:03:29.532Z",
+  "issuedAt": "2027-01-02T02:10:42.475Z",
   "publicKeyJwk": {
     "crv": "P-256",
     "kty": "EC",
@@ -20,7 +20,7 @@
   "subjects": [
     {
       "path": "agent-manifest.json",
-      "sha256": "a5ca7526876d938b95f5a3697c64498153d14599e7d865911d0f705d7dd87153"
+      "sha256": "9b3a92e4d2594d4bcb46add5aa605212b680718d72eca62477b3b2ef9eee4d03"
     },
     {
       "path": "agent-mcp.json",
@@ -28,7 +28,7 @@
     },
     {
       "path": "beacongrid.network.json",
-      "sha256": "614dd5243b7d8e5b4b6364dc02b45dd5420523a7a7da0cd748340755951c9ec3"
+      "sha256": "ed87f0d07b0136fcad48c895f612fa10cda5774f94e7840b1a533a03f2a09494"
     },
     {
       "path": "bridge/agent-manifest.json",
@@ -47,5 +47,5 @@
       "sha256": "a564cb3e5b9bbbad7bf18750d2085c19fcd83b53dcaa176f3734108380545f7a"
     }
   ],
-  "signature": "Agu-Tz95SUlpOM35gO4OV4TVzIBID3gtdDPZ8giX4i7v6b1chov_RnovH_uHApfSSSnioGKW07WjB6fDQeTvzg"
+  "signature": "ItsRjuXDJonhvj2d7oncb2px7kYsP_JWawsO4AaA0jQ52-UD9am8qcKlUMWSlqv8PqSBKz7eAxG69ei1pRQ17Q"
 }

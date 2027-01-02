@@ -8,7 +8,7 @@
   "origins": [
     "https://keyrook-labs.github.io"
   ],
-  "issuedAt": "2027-01-01T06:03:29.996Z",
+  "issuedAt": "2027-01-02T02:10:43.523Z",
   "publicKeyJwk": {
     "crv": "P-256",
     "kty": "EC",
@@ -19,7 +19,7 @@
   "subjects": [
     {
       "path": "agent-manifest.json",
-      "sha256": "a62b617d3da81a40a39359cccb0313fa97cd6097f2c2664393005df6fd74b9f1"
+      "sha256": "a1f81b50bf0226bfd4846af669006f9b5c70500856a52066ada19f7aa8dbfe05"
     },
     {
       "path": "agent-mcp.json",
@@ -27,7 +27,7 @@
     },
     {
       "path": "beacongrid.network.json",
-      "sha256": "09f96efee2047c0ae379604fdeb113c4f1e9523c5dc9f90f88b4be7b6741faca"
+      "sha256": "e4a7645a63c46246120893d4bde2add4016250985ab4a8136f4370af0482cc9a"
     },
     {
       "path": "bridge/agent-manifest.json",
@@ -46,5 +46,5 @@
       "sha256": "a564cb3e5b9bbbad7bf18750d2085c19fcd83b53dcaa176f3734108380545f7a"
     }
   ],
-  "signature": "83BhalxoUrWWUJidPNBptHbsO6cvfsPYVB58ZTDY0bI2t-NRnMjkwiioCr98oQxSvEC46A20mg7IYS-TTJ8neg"
+  "signature": "AxzSW9ghUEr65BuKJCFVC805xCfE4VQq8QbVls0OkLT0jZp8T-8DuDJO5HG6aulRTdoO8ls6I2n3nThszMfpAg"
 }

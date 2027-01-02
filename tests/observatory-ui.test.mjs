@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BEACONGRID, FIELDCRAFT, fakeFetch } from "./helpers.mjs";
+import { BEACONGRID, FIELDCRAFT, fakeFetch, fieldcraftBridge } from "./helpers.mjs";
 import { TrustRegistry, localPeers } from "../site/registry-core.js";
+import { buildSriPin, probeSite } from "../site/verifier.js";
 
 class Element {
   constructor(tag) {
@@ -101,7 +102,7 @@ test("the playground mounts the live passport and copies matching two-line HTML 
     await recheck.events.get("click")();
     assert.equal(find(widget.shadowRoot, "pill").textContent, "Attested");
     assert.match(widget.shadowRoot.textContent, /BYOK HygieneClean.*Network Graph\d+ agents/);
-    if (target === BEACONGRID) assert.match(widget.shadowRoot.textContent, /1\/1 reachable/);
+    if (target === BEACONGRID) assert.match(widget.shadowRoot.textContent, /Closed · 5 peers · 1\/5 reachable/);
     const copy = card.all.find((node) => node.getAttribute("id") === "passport-embed-copy");
     await copy.events.get("click")();
     assert.equal(clipboard.at(-1), find(card, "embed-code").textContent);
@@ -111,4 +112,19 @@ test("the playground mounts the live passport and copies matching two-line HTML 
     ]);
     assert.ok(card.all.some((node) => node.getAttribute("role") === "status" && node.textContent === "Embed HTML copied."));
   }
+});
+
+test("Verifier copies the displayed passport's SRI pin and reports clipboard success or failure", async (t) => {
+  const passport = await probeSite(FIELDCRAFT, { fetch: fakeFetch(), bridgeProbe: fieldcraftBridge });
+  t.mock.method(BeaconUI, "home", () => BEACONGRID);
+  const copy = t.mock.method(BeaconUI, "copyText", async () => true);
+  const bar = BeaconUI.shareBar(passport);
+  const button = bar.all.find((node) => node.textContent === "Copy SRI Pin");
+  await button.events.get("click")();
+  assert.equal(copy.mock.calls[0].arguments[0], JSON.stringify(buildSriPin(passport), null, 2));
+  assert.match(find(bar, "share-status").textContent, /SRI pin copied/);
+  copy.mock.mockImplementation(async () => false);
+  await button.events.get("click")();
+  assert.match(find(bar, "share-status").textContent, /clipboard/i);
+  clearTimeout(button.flashTimer);
 });

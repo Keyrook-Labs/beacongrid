@@ -9,7 +9,7 @@ import test from "node:test";
 import { verifyManifestAttestation } from "../packages/agentify-dom/agentify-dom.js";
 import { ATTESTED, HAS_REF, REF_RUNTIME, SITES } from "../scripts/paths.mjs";
 import { runBuilder } from "../scripts/build-networks.mjs";
-import { ROOT, readJson } from "./helpers.mjs";
+import { FIELDCRAFT, ROOT, partnerLabels, readJson } from "./helpers.mjs";
 
 async function walk(dir, base = dir) {
   const out = {};
@@ -124,12 +124,24 @@ test("design hygiene: the shadow rule rejects glow and accepts soft elevation", 
   assert.equal(shadowProblems(".f { box-shadow: 0 2px 4px #000; }").length, 1, "hex shadow");
 });
 
-test("each site's network name, hocon name and manifest agree, and the two sites are linked", async () => {
+test("BeaconGrid allows exactly its five labelled partners and Fieldcraft remains a closed provider", async () => {
   const bg = await readJson("site/agent-manifest.json");
-  const hocon = await readFile(path.join(ROOT, "site/beacongrid.hocon"), "utf8");
-  assert.deepEqual(bg.allowed_peers, ["http://localhost:8083"]);
-  assert.match(hocon, /"http:\/\/localhost:8083\/fieldcraft": "Fieldcraft Optical"/);
+  const network = await readJson("site/beacongrid.network.json");
+  const front = network.tools.find((t) => t.name === bg.networks[0].front_man);
+  const labels = partnerLabels(FIELDCRAFT);
+  assert.equal(bg.peer_policy.mode, "closed");
+  assert.deepEqual(bg.allowed_peers, Object.keys(labels).map((url) => new URL(url).origin));
+  assert.deepEqual(network.link_labels, labels);
+  assert.deepEqual(front.tools.filter((ref) => /^https?:/.test(ref)), Object.keys(labels));
+  const { registerActions } = await import("../site/site-actions.js");
+  const actions = new Map();
+  registerActions({ register: (action) => actions.set(action.name, action) });
+  const state = await actions.get("get_registry_state").execute({});
+  assert.deepEqual(state.partners, Object.entries(labels).map(([networkUrl, name]) => ({ name, networkUrl, page: new URL("./", networkUrl).href })));
+  assert.deepEqual(state.partner, state.partners[0]);
   const fc = await readJson("demo-shop/agent-manifest.json");
+  assert.equal(fc.peer_policy.mode, "closed");
+  assert.deepEqual(fc.allowed_peers, []);
   assert.equal(fc.networks[0].name, "fieldcraft");
   assert.equal(bg.networks[0].name, "beacongrid");
 });

@@ -163,6 +163,8 @@ export function passportReport(passport, home = PUBLIC_HOME) {
     probedFrom: passport.callerOrigin || null,
     manifestSha256: passport.manifestSha256 || null,
     networkSha256: passport.networkSha256 || null,
+    manifestSri: passport.manifestSri || null,
+    networkSri: passport.networkSri || null,
     attestation: {
       status: attestationStatus(passport),
       publisher: a.publisher?.name || null,

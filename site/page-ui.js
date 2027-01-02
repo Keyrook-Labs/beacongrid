@@ -3,7 +3,7 @@
 // through textContent, never as HTML.
 import { CATEGORIES, SNAPSHOT_TIERS, TrustLedger, declaresAction, ecosystemCensus, entryView, formatCensusMarkdown, localPeerBase, pickReachablePeer, rank, snapshotTier, topDeclaredActions } from "./registry-core.js";
 import { DIRECTORY_META, FEATURED_META } from "./directory-data.js";
-import { CHECKS, browserBridgeCall, publisherKey } from "./verifier.js";
+import { CHECKS, browserBridgeCall, buildSriPin, publisherKey } from "./verifier.js";
 import { STEPS, journeySteps } from "./journey.js";
 import { PRESETS, buildComparison, comparisonToMarkdown, presetOf, presetPair, presetsFor, readDeclaredScope, siteName } from "./compare.js";
 import { RUNS, benchmarkBridge, formatBytes, formatMs, sharedScale } from "./bridge-bench.js";
@@ -1091,8 +1091,9 @@ export class BeaconUI {
     if (p.ok) {
       right.append(
         h("section", { class: "block" }, h("h3", {}, "Pins"),
-          h("dl", { class: "kv compact" },
+          h("dl", { class: "kv compact pin-digests" },
             h("dt", {}, "Manifest SHA-256"), h("dd", { class: "mono hash" }, p.manifestSha256),
+            h("dt", {}, "Manifest SRI"), h("dd", { class: "mono hash" }, p.manifestSri || "—"),
             h("dt", {}, "Network SHA-256"), h("dd", { class: "mono hash" }, p.networkSha256 || "—"),
             h("dt", {}, "Agents"), h("dd", { class: "mono" }, (p.agents || []).join(", ") || "—"),
             h("dt", {}, "Allowed peers"), h("dd", { class: "mono" }, (p.allowedPeers || []).slice(0, 20).join(", ") || "none"),
@@ -1171,6 +1172,11 @@ export class BeaconUI {
       BeaconUI.flash(exportJson, "Downloaded ✓", "Export Passport JSON");
       status.textContent = `Saved ${name}.`;
     } } }, "Export Passport JSON");
+    const copySri = h("button", { type: "button", class: "secondary small", id: "copy-sri-pin", on: { click: async () => {
+      const ok = await BeaconUI.copyText(JSON.stringify(buildSriPin(p), null, 2));
+      BeaconUI.flash(copySri, ok ? "Copied ✓" : "Copy failed", "Copy SRI Pin");
+      status.textContent = ok ? "SRI pin copied." : "Clipboard unavailable.";
+    } } }, "Copy SRI Pin");
     const snippet = embedSnippet(p, home);
     const embedSlot = h("div", { class: "embed-preview-slot", id: "share-embed-slot", hidden: true });
     const copyEmbed = h("button", { type: "button", class: "secondary small", id: "share-embed", title: snippet, on: { click: async () => {
@@ -1219,6 +1225,7 @@ export class BeaconUI {
         previewEmbed,
         verifyMesh,
         exportJson,
+        copySri,
         BeaconUI.auditButtons([p], status),
         h("a", { class: "share-link mono", href: permalink, title: "Permalink: opens BeaconGrid's verifier and probes this site" }, permalink.replace(/^https?:\/\//, "")),
         status,

@@ -40,8 +40,11 @@ test("single-peer audit report builds deterministic JSON and Markdown with bench
   const json = auditJson(report);
   assert.equal(json, auditJson(auditReport({ passports: [passport], declared: [declared], benchmarks: [bench] })), "deterministic bytes");
   assert.equal(JSON.parse(json).type, AUDIT_TYPE);
+  const [target] = JSON.parse(json).targets;
+  assert.deepEqual([target.manifestSri, target.networkSri], [passport.manifestSri, passport.networkSri]);
 
   const md = auditMarkdown(report);
+  assert.ok(md.includes(passport.manifestSri) && md.includes(passport.networkSri));
   assert.match(md, /^# BeaconGrid Trust Audit: Fieldcraft Optical Bench/m);
   assert.match(md, /## 11-check breakdown/);
   assert.match(md, /## Bridge latency benchmark \(3 calls\)/);

@@ -8,6 +8,14 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 export const FIELDCRAFT = "http://localhost:8083/";
 export const BEACONGRID = "http://127.0.0.1:8082/";
 
+export const partnerLabels = (fieldcraftBase) => ({
+  [`${fieldcraftBase}fieldcraft`]: "Fieldcraft Optical",
+  "https://keyrook-labs.github.io/portdesk/portdesk": "PortDesk Clearance Assistant",
+  "https://harborquote-peer.pages.dev/harborquote": "HarborQuote Freight Desk",
+  "https://montbaga.github.io/agent-customs/agent_customs": "Agent Customs",
+  "https://kaushik-srinivasan.github.io/pinned/pinned_index": "Pinned Network Index",
+});
+
 /**
  * A fetch that serves folders by origin, like scripts/serve.mjs (CORS on every file).
  *

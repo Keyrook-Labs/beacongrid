@@ -80,7 +80,7 @@ test("the README badge is a Shields.io image linked to the permalink", () => {
 
 test("the passport report has a fixed shape: origin, UTC time, digest, attestation, X/100, all 11 checks", () => {
   const report = passportReport(attested());
-  assert.deepEqual(Object.keys(report), ["type", "generator", "origin", "base", "networkUrl", "brand", "probedAt", "probedFrom", "manifestSha256", "networkSha256", "attestation", "score", "scoreValue", "tier", "tierLabel", "checks", "blockers", "permalink", "badge"]);
+  assert.deepEqual(Object.keys(report), ["type", "generator", "origin", "base", "networkUrl", "brand", "probedAt", "probedFrom", "manifestSha256", "networkSha256", "manifestSri", "networkSri", "attestation", "score", "scoreValue", "tier", "tierLabel", "checks", "blockers", "permalink", "badge"]);
   assert.equal(report.type, REPORT_TYPE);
   assert.equal(report.origin, "https://fieldcraft-optical.pages.dev");
   assert.equal(report.probedAt, "2027-01-05T08:30:00.000Z");
@@ -103,6 +103,7 @@ test("a real probe's report matches its passport, and attestation states are nam
   const report = JSON.parse(passportReportText(p, "http://127.0.0.1:8082/"));
   assert.equal(report.score, `${p.score}/100`);
   assert.equal(report.manifestSha256, p.manifestSha256);
+  assert.deepEqual([report.manifestSri, report.networkSri], [p.manifestSri, p.networkSri]);
   assert.equal(report.attestation.status, "verified");
   assert.equal(report.probedAt, "2027-01-05T08:30:00.000Z");
   assert.equal(report.permalink, "http://127.0.0.1:8082/?probe=http://localhost:8083/");

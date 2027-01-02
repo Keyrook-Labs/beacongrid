@@ -35,7 +35,7 @@ export const SHARED_SPECS = {
     effect: "read",
     availability: "bridge",
     callerOrigins: EVERY_SITE,
-    description: "Read BeaconGrid's state: directory counts by category and snapshot status, the snapshot date, the visitor's trusted pins with their manifest digests, the ledger version, recent live probes, and the Fieldcraft Optical partner's page link. Changes nothing. Call it before answering about pins or the directory, and again in each turn that needs it.",
+    description: "Read BeaconGrid's state: directory counts by category and snapshot status, the snapshot date, the visitor's trusted pins with their manifest digests, the ledger version, recent live probes, and the partners list with each site's name, page and networkUrl. Changes nothing. Call it before answering about pins or the directory, and again in each turn that needs it.",
     inputSchema: { type: "object", additionalProperties: false, properties: {} },
   },
 };

@@ -8,20 +8,26 @@ import test from "node:test";
 import { verifyManifestAttestation } from "../packages/agentify-dom/agentify-dom.js";
 import { ATTESTED, HOSTED, SITES } from "../scripts/paths.mjs";
 import { probeSite } from "../site/verifier.js";
-import { ROOT, fieldcraftBridge, readJson, readText } from "./helpers.mjs";
+import { ROOT, fieldcraftBridge, partnerLabels, readJson, readText } from "./helpers.mjs";
 
-const PARTNER = `${HOSTED.partner}fieldcraft`;
 const HOSTED_SITES = [
   { site: SITES[0], folder: "docs", base: HOSTED.pages, origins: [new URL(HOSTED.pages).origin] },
   { site: SITES[1], folder: "docs/demo-shop", base: HOSTED.partner, origins: [new URL(HOSTED.partner).origin, new URL(HOSTED.pages).origin] },
 ];
 
-test("the published BeaconGrid calls the hosted Fieldcraft, never a localhost partner", async () => {
+test("published BeaconGrid keeps all five HTTPS networks and four external origins under closed policy", async () => {
   const network = await readJson("docs/beacongrid.network.json");
   const front = network.tools.find((t) => t.name === "beacongrid_desk");
-  assert.ok(front.tools.includes(PARTNER), front.tools.join(", "));
-  assert.equal(network.link_labels[PARTNER], "Fieldcraft Optical");
-  assert.deepEqual((await readJson("docs/agent-manifest.json")).allowed_peers, [new URL(HOSTED.partner).origin]);
+  const manifest = await readJson("docs/agent-manifest.json");
+  const labels = partnerLabels(HOSTED.partner);
+  assert.deepEqual(network.link_labels, labels);
+  assert.deepEqual(front.tools.filter((ref) => /^https?:/.test(ref)), Object.keys(labels));
+  assert.equal(manifest.peer_policy.mode, "closed");
+  assert.deepEqual(manifest.allowed_peers, Object.keys(labels).map((url) => new URL(url).origin));
+  assert.equal(manifest.allowed_peers.filter((origin) => origin !== new URL(HOSTED.pages).origin).length, 4);
+  const { App } = await import("../docs/app.js");
+  assert.deepEqual(App.page.get_registry_state().partners.map((p) => p.networkUrl), Object.keys(labels));
+  assert.deepEqual((await readJson("docs/demo-shop/agent-manifest.json")).allowed_peers, []);
   for (const file of ["docs/beacongrid.network.json", "docs/beacongrid.hocon", "docs/agent-manifest.json"]) assert.doesNotMatch(await readText(file), /localhost|127\.0\.0\.1/, file);
   assert.ok((await readText("docs/partner-config.js")).includes(`export const PARTNER_BASE = "${HOSTED.partner}";`));
   // The source tree keeps the local partner for development.

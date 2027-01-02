@@ -115,14 +115,16 @@ if (partnerTarget) {
   let hocon = (await readFile(hoconPath, "utf8")).replaceAll(LOCAL_PARTNER, partner);
   const manifestPath = path.join(DOCS, "agent-manifest.json");
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
-  manifest.allowed_peers = [partnerTarget.origin];
+  const localOrigin = new URL(LOCAL_PARTNER).origin;
+  manifest.allowed_peers = [...new Set(manifest.allowed_peers.map((origin) => origin === localOrigin ? partnerTarget.origin : origin))];
   await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
   await writeFile(hoconPath, hocon);
   if (partnerBaseUrl) await writeFile(path.join(DOCS, "partner-config.js"), partnerConfigModule(partnerBaseUrl.href));
   // The partner tool's name comes from the URL's path; ask the builder, then use it in the
   // "How to work" line so the instructions say when to call it.
   const first = runBuilder(docsSites[0]);
-  const toolName = (first.output.match(/^Partner tools: (\S+) -> /m) || [])[1];
+  const toolName = [...first.output.matchAll(/^Partner tools: (\S+) -> (\S+) /gm)]
+    .find(([, , ref]) => ref === partner)?.[1];
   if (toolName && toolName !== "fieldcraft") {
     hocon = hocon.replace("ask fieldcraft for the price", `ask ${toolName} for the price`);
     await writeFile(hoconPath, hocon);

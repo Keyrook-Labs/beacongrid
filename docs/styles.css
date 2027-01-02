@@ -494,6 +494,7 @@ legend .muted { font-weight: 400; }
 .share-link { min-width: 0; flex: 1 1 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); text-decoration: none; }
 .share-link:hover { color: var(--ink); text-decoration: underline; }
 .share-status { flex-basis: 100%; min-height: 0; color: var(--ink-2); }
+.share-bar .share-status { flex-basis: auto; }
 .share-status:empty { display: none; }
 .mesh-integrity { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; padding: 2px 0 7px; border-bottom: 1px solid var(--line-2); }
 .mesh-integrity h3, .mesh-head h3 { margin: 0; font-size: 12px; font-weight: 650; }
@@ -521,6 +522,7 @@ legend .muted { font-weight: 400; }
 .mesh-peer-name { display: block; font-family: var(--sans); color: var(--muted); font-weight: 400; }
 .mesh-policy { text-transform: capitalize; }
 .report-right { padding: 0; overflow: hidden; }
+.report-right .pin-digests { grid-template-columns: max-content minmax(0, 1fr); column-gap: 7px; }
 .block { padding: 14px 18px; border-bottom: 1px solid var(--line); }
 .block:last-child { border-bottom: 0; }
 .block h3 { font-size: 13px; color: var(--ink); margin-bottom: 8px; font-weight: 700; }

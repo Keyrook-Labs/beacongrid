@@ -5,7 +5,7 @@ import test from "node:test";
 import { generateSigningKeys, signManifestAttestation } from "../site/lib/agentify-dom.js";
 import { formatMeshMarkdown, formatMeshSummary, inspectNetworkIntegrity, probePartnerMesh, renderMeshTopologySvg } from "../site/partner-mesh.js";
 import { probeSite } from "../site/verifier.js";
-import { BEACONGRID, FIELDCRAFT, fakeFetch, fieldcraftBridge } from "./helpers.mjs";
+import { BEACONGRID, FIELDCRAFT, fakeFetch, fieldcraftBridge, partnerLabels } from "./helpers.mjs";
 
 const ORIGIN = "https://origin.example";
 const manifest = { networks: [{ front_man: "front" }], peer_policy: { mode: "closed" }, allowed_peers: [] };
@@ -138,12 +138,17 @@ test("the live Verifier passport carries the graph check and classifies closed r
   const passport = await probeSite(BEACONGRID, { fetch, bridgeProbe: fieldcraftBridge });
   assert.equal(passport.integrity.ok, true);
   assert.deepEqual(passport.links.networks, { beacongrid: {} });
+  // The offline fetch serves only the two local sites. The HTTPS peers have no fixtures.
+  const external = Object.keys(partnerLabels(FIELDCRAFT)).filter((url) => url.startsWith("https:"));
+  assert.deepEqual(passport.integrity.reachablePartners, external);
   const mesh = await probePartnerMesh(passport, { fetch });
   assert.equal(mesh.providerCount, 1);
   assert.equal(mesh.mutualCount, 0);
-  assert.equal(mesh.verdict, "verified");
-  assert.equal(formatMeshSummary(mesh), "1/1 reachable · 1 read-only provider");
-  assert.deepEqual(mesh.edges.map((edge) => [edge.toOrigin, edge.status, edge.reciprocity, edge.attested]), [[new URL(FIELDCRAFT).origin, "reachable", "provider", true]]);
+  assert.equal(mesh.verdict, "partial");
+  assert.equal(formatMeshSummary(mesh), "1/5 reachable · 1 read-only provider");
+  assert.deepEqual(mesh.edges.filter((edge) => edge.status === "unreachable").map((edge) => edge.toUrl), external);
+  const provider = mesh.edges.find((edge) => edge.toOrigin === new URL(FIELDCRAFT).origin);
+  assert.deepEqual([provider.status, provider.reciprocity, provider.attested], ["reachable", "provider", true]);
 });
 
 test("mesh combines mutual peers and closed read-only providers into a verified summary", async () => {

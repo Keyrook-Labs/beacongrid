@@ -45,6 +45,36 @@ const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 export const SECRET = /\b(sk-(?:or-v1-|ant-|proj-)?[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|ghp_[A-Za-z0-9]{30,}|xox[bp]-[A-Za-z0-9-]{12,})|"(?:api_?key|secret|password|token)"\s*:\s*"[^"]{8,}"/i;
 const TIMEOUT_MS = 8000;
 
+/** SRI encodes the 32 digest bytes in standard, padded base64. */
+export function hexToSri(hex) {
+  if (typeof hex !== "string" || !/^[0-9a-f]{64}$/i.test(hex)) return null;
+  let bytes = "";
+  for (let i = 0; i < hex.length; i += 2) bytes += String.fromCharCode(parseInt(hex.slice(i, i + 2), 16));
+  return `sha256-${btoa(bytes)}`;
+}
+
+/** A portable pin for the exact files read at probe time. */
+export function buildSriPin(passport) {
+  const { attestation } = passport;
+  // The full verifier checks origin binding and file coverage in addition to signature validity.
+  const verified = attestation?.verified ?? passport.checks?.some((c) => c.id === "attestation" && c.status === "pass");
+  return {
+    format: "beacongrid.sri-pin/v1",
+    origin: passport.origin ?? null,
+    base: passport.base ?? null,
+    verifiedAt: passport.verifiedAt ?? passport.probedAt ?? null,
+    score: passport.score,
+    tier: passport.tierLabel,
+    attested: Boolean(verified),
+    publisherKeyFingerprint: attestation?.fingerprint || attestation?.keyFingerprint || null,
+    integrity: {
+      manifest: hexToSri(passport.manifestSha256),
+      network: hexToSri(passport.networkSha256),
+      links: hexToSri(passport.linksSha256 ?? passport.files?.links?.sha256),
+    },
+  };
+}
+
 /**
  * Turn what a visitor pastes into the folder that should hold agent-manifest.json.
  *
@@ -186,7 +216,7 @@ export async function browserBridgeCall(bridgeUrl, name, args = {}, { timeoutMs 
  */
 export async function probeSite(input, { fetch: fetchImpl = globalThis.fetch, bridgeProbe = browserBridgeProbe, callerOrigin = globalThis.location?.origin || "null", now = () => new Date(), approve = null } = {}) {
   const target = normalizeTarget(input);
-  const passport = { input: String(input || ""), probedAt: now().toISOString(), callerOrigin, files: {}, checks: [], score: 0, tier: "unreachable", blockers: [] };
+  const passport = { input: String(input || ""), probedAt: now().toISOString(), callerOrigin, files: {}, manifestSri: null, networkSri: null, checks: [], score: 0, tier: "unreachable", blockers: [] };
   if (!target.ok) return { ...passport, ok: false, reason: target.reason, checks: CHECKS.map((c) => ({ ...c, status: "fail", points: 0, detail: target.reason })), tierLabel: TIERS.unreachable, blockers: [target.reason] };
 
   const fetchFile = async (url) => {
@@ -239,6 +269,7 @@ export async function probeSite(input, { fetch: fetchImpl = globalThis.fetch, br
   }
 
   passport.manifestSha256 = manifestFile.sha256;
+  passport.manifestSri = hexToSri(passport.manifestSha256);
   put("manifest", "pass", sameOrigin ? "Read from this origin (no CORS needed here)." : `Read cross-origin${manifestFile.cors ? ` (Access-Control-Allow-Origin: ${manifestFile.cors})` : ""}.`);
 
   // 2. Manifest shape.
@@ -284,6 +315,7 @@ export async function probeSite(input, { fetch: fetchImpl = globalThis.fetch, br
     passport.blockers.push("Manifest points networks[0].hocon to a disallowed URL scheme.");
   } else if (network && Array.isArray(network.tools)) {
     passport.networkSha256 = networkFile.sha256;
+    passport.networkSri = hexToSri(passport.networkSha256);
     const agents = network.tools.filter((t) => t && typeof t.name === "string");
     const front = agents.find((t) => t.name === frontMan);
     passport.agents = agents.filter((t) => !t.toolbox).map((t) => t.name).slice(0, 20);
@@ -466,6 +498,8 @@ export function compactPassport(p) {
     tierLabel: p.tierLabel,
     manifestSha256: p.manifestSha256 || null,
     networkSha256: p.networkSha256 || null,
+    manifestSri: p.manifestSri,
+    networkSri: p.networkSri,
     probedAt: p.probedAt,
     checks: p.checks.map((c) => ({ id: c.id, status: c.status, points: c.points, of: c.weight, detail: c.detail })),
     sharedActions: p.bridge?.actions?.map((a) => ({ name: a.name, effect: a.effect })) || [],

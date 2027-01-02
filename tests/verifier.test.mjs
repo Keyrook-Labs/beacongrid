@@ -10,7 +10,7 @@ import { ATTESTED, SITES } from "../scripts/paths.mjs";
 import { postureOf, readDeclaredScope } from "../site/compare.js";
 import { attestationStatus } from "../site/passport-share.js";
 import { suiteRow } from "../site/suite.js";
-import { CHECKS, compactPassport, normalizeTarget, probeSite } from "../site/verifier.js";
+import { CHECKS, buildSriPin, compactPassport, hexToSri, normalizeTarget, probeSite } from "../site/verifier.js";
 import { FIELDCRAFT, ROOT, fakeFetch, fieldcraftBridge } from "./helpers.mjs";
 
 const CALLER = "http://127.0.0.1:8082";
@@ -48,12 +48,44 @@ test("public files are fetched without credentials", async () => {
   assert.ok(fetch.requests.every((r) => r.credentials === "omit"));
 });
 
-test("the manifest pin is the SHA-256 of the exact bytes served", async () => {
+test("hexToSri encodes SHA-256 bytes as standard padded base64 and rejects malformed digests", () => {
+  const empty = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+  assert.equal(hexToSri(empty), "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=");
+  assert.equal(hexToSri(empty.toUpperCase()), hexToSri(empty));
+  for (const bad of [undefined, null, 42, [empty], "", empty.slice(1), empty + "0", "g".repeat(64), " " + empty]) {
+    assert.equal(hexToSri(bad), null);
+  }
+});
+
+test("buildSriPin has a stable v1 shape, including absent links and publisher data", () => {
+  const passport = {
+    origin: "https://peer.example", base: "https://peer.example/desk/", verifiedAt: "2027-01-01T00:00:00.000Z",
+    score: 100, tierLabel: "Attested", attestation: { verified: true, fingerprint: "sha256:abc" },
+    manifestSha256: "01".repeat(32), networkSha256: "02".repeat(32), linksSha256: "03".repeat(32),
+  };
+  const pin = buildSriPin(passport);
+  assert.deepEqual(pin, {
+    format: "beacongrid.sri-pin/v1", origin: passport.origin, base: passport.base, verifiedAt: passport.verifiedAt,
+    score: 100, tier: "Attested", attested: true, publisherKeyFingerprint: "sha256:abc",
+    integrity: { manifest: hexToSri(passport.manifestSha256), network: hexToSri(passport.networkSha256), links: hexToSri(passport.linksSha256) },
+  });
+  assert.equal(JSON.stringify(buildSriPin(passport)), JSON.stringify(pin));
+  const unsigned = buildSriPin({ ...passport, attestation: undefined, linksSha256: undefined });
+  assert.deepEqual([unsigned.attested, unsigned.publisherKeyFingerprint, unsigned.integrity.links], [false, null, null]);
+});
+
+test("the probed hex and SRI pins match the exact bytes served", async () => {
   const p = await probe(FIELDCRAFT);
   const bytes = await readFile(path.join(ROOT, "demo-shop", "agent-manifest.json"));
   assert.equal(p.manifestSha256, createHash("sha256").update(bytes).digest("hex"));
   const network = await readFile(path.join(ROOT, "demo-shop", "fieldcraft.network.json"));
   assert.equal(p.networkSha256, createHash("sha256").update(network).digest("hex"));
+  const links = await readFile(path.join(ROOT, "demo-shop", "links.json"));
+  const sri = (data) => `sha256-${createHash("sha256").update(data).digest("base64")}`;
+  const pin = buildSriPin(p);
+  assert.deepEqual(pin.integrity, { manifest: sri(bytes), network: sri(network), links: sri(links) });
+  assert.deepEqual([p.manifestSri, p.networkSri], [sri(bytes), sri(network)]);
+  assert.deepEqual([pin.verifiedAt, pin.attested, pin.publisherKeyFingerprint], [p.probedAt, true, p.attestation.keyFingerprint]);
 });
 
 test("without a browser the bridge is 'unchecked' and earns nothing: no green check is faked", async () => {
@@ -104,6 +136,7 @@ test("a tampered manifest is caught by the publisher attestation: tier Tampered,
   assert.notEqual(tampered, original);
   const p = await probe(FIELDCRAFT, fakeFetch(undefined, { override: { "http://localhost:8083/agent-manifest.json": tampered } }));
   assert.equal(p.tier, "tampered");
+  assert.equal(buildSriPin(p).attested, false);
   assert.ok(p.score <= 20);
   assert.equal(p.attestation.subjects.find((s) => s.path === "agent-manifest.json").status, "mismatch");
   assert.match(p.blockers.join(" "), /attestation fails/);
@@ -115,6 +148,7 @@ test("an attested origin that does not match where the files were found is flagg
   const check = p.checks.find((c) => c.id === "attestation");
   assert.equal(check.status, "partial");
   assert.match(check.detail, /not https:\/\/mirror.example/);
+  assert.equal(buildSriPin(p).attested, false);
   assert.notEqual(p.tier, "attested");
 });
 

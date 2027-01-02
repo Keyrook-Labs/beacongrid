@@ -11,6 +11,14 @@ export const SNAPSHOT_TIERS = ["reachable", "cors-missing", "unreachable", "inva
 export const RECEIPT_TYPE = "beacongrid/trust-pin/v1";
 const MIN_PIN_SCORE = 40;
 
+// Consent-card labels and network URLs for citations. The Directory keeps its own entries.
+const FEDERATED_PARTNERS = [
+  ["PortDesk Clearance Assistant", "https://keyrook-labs.github.io/portdesk/portdesk"],
+  ["HarborQuote Freight Desk", "https://harborquote-peer.pages.dev/harborquote"],
+  ["Agent Customs", "https://montbaga.github.io/agent-customs/agent_customs"],
+  ["Pinned Network Index", "https://kaushik-srinivasan.github.io/pinned/pinned_index"],
+];
+
 /**
  * Key continuity, trust on first use: what a live probe says about a site's active pin. The
  * labels are the words every surface shows. blocks: no new pin without an acknowledgement.
@@ -606,6 +614,7 @@ export class TrustRegistry {
   /** The registry's state: directory summary, trust pins, recent probe diagnostics. */
   getState() {
     const fieldcraft = this.entries.find((e) => e.id === "fieldcraft-optical");
+    const partner = fieldcraft ? { name: fieldcraft.name, page: fieldcraft.url, networkUrl: new URL("fieldcraft", fieldcraft.base).href } : null;
     return {
       ok: true,
       version: this.version,
@@ -618,7 +627,11 @@ export class TrustRegistry {
         })
         : "Not shared: the Trusted Peers Ledger belongs to each visitor and stays on BeaconGrid's own page.",
       recentProbes: this.diagnostics.slice(-5).reverse(),
-      partner: fieldcraft ? { name: fieldcraft.name, page: fieldcraft.url, networkUrl: new URL("fieldcraft", fieldcraft.base).href } : null,
+      partner,
+      partners: [
+        ...(partner ? [partner] : []),
+        ...FEDERATED_PARTNERS.map(([name, networkUrl]) => ({ name, page: new URL("./", networkUrl).href, networkUrl })),
+      ],
       pageLinks: { directory: "#directory", verifier: "#verifier", ledger: "#ledger", playground: "#playground", source: DIRECTORY_META.source },
     };
   }

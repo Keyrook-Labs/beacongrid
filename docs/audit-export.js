@@ -141,6 +141,8 @@ export function auditTarget(p, declared, benchmark, home, continuity) {
     passportTier: p.tierLabel || p.tier,
     manifestSha256: p.manifestSha256 || null,
     networkSha256: p.networkSha256 || null,
+    manifestSri: p.manifestSri || null,
+    networkSri: p.networkSri || null,
     attestation: {
       status: attestationStatus(p),
       publisher: attestation.publisher?.name || null,
@@ -264,6 +266,8 @@ const SUMMARY = [
   ["Overall score", (t) => `**${t.score}**`],
   ["Tier", (t) => (t.tier === t.passportTier ? t.tier : `${t.tier} (passport tier: ${mdText(t.passportTier)})`)],
   ["Manifest SHA-256 pin", (t) => (t.manifestSha256 ? mdCode(t.manifestSha256) : "not read")],
+  ["Manifest SRI", (t) => (t.manifestSri ? mdCode(t.manifestSri) : "not read")],
+  ["Network SRI", (t) => (t.networkSri ? mdCode(t.networkSri) : "not read")],
   ["Publisher key SHA-256 (ECDSA P-256)", (t) => (t.attestation.publisherKeySha256 ? mdCode(t.attestation.publisherKeySha256) : "none")],
   ["Publisher attestation", (t) => `${t.attestation.status}${t.attestation.publisher ? ` (${mdText(t.attestation.publisher)})` : ""}`],
   ["Key continuity (TOFU)", (t) => (t.keyContinuity.blocker ? `**${mdText(t.keyContinuity.verdict)}**` : mdText(t.keyContinuity.verdict))],

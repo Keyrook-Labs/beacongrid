@@ -2,7 +2,7 @@
 
 > **Built by [Keyrook Labs](https://github.com/Keyrook-Labs)** · **Live Two-Origin HTTPS Demo:** [BeaconGrid Directory (`github.io`)](https://keyrook-labs.github.io/beacongrid/) ↔ [Fieldcraft Optical Peer (`pages.dev`)](https://fieldcraft-optical.pages.dev/) · [`agentify-dom.js`](https://keyrook-labs.github.io/beacongrid/packages/agentify-dom/agentify-dom.js) · **[30-Second Judge Fast-Path](JUDGE.md)**
 
-**A 486-site trust directory, live capability prober, and drop-in `agentify-dom` + `<beacongrid-passport>` toolkit for the Open Agentic Web (`277/277` tests PASS · Official Stage-1 `check_site.mjs` `PASS P1, P3, P4, P5, P6`).**
+**A 486-site trust directory, 5-partner Connections Map hub, W3C SRI (`sha256-<base64>`) + ECDSA P-256 prober, and drop-in `agentify-dom` + `<beacongrid-passport>` toolkit (`280/280` tests PASS · Official Stage-1 `check_site.mjs` `PASS`).**
 
 ## Visual Showcase
 
@@ -18,6 +18,7 @@
 
 ## What's new in v2.11.0–v2.13.0
 
+- **Multi-Team Connections Map Federation (5 Live Partners) & W3C Subresource Integrity (`sha256-<base64>`) Pin Export.** Declares 5 live closed-policy partner networks across 4 independent origins — `Fieldcraft Optical`, `PortDesk`, `HarborQuote`, plus two independent third-party trust peers (`Agent Customs` and `Pinned`) — with explicit visitor consent labels (`0` builder errors/warnings). Every Trust Passport now computes and renders W3C SRI `sha256-<base64>` digests (`Manifest SRI`, `Network SRI`) alongside hex SHA-256 and ECDSA P-256 publisher attestations, with 1-click **`Copy SRI Pin`** (`beacongrid.sri-pin/v1`, `280/280` tests PASS, `agentify-dom.js = 14,914 B`).
 - **486-Site Ecosystem Security Observatory (`2027-01-01` Live Census).** Refreshed `site/directory-data.js` against the latest `cognizant-ai-labs/agentic-web` main (`485` official sites, `463` reachable + local peer `Fieldcraft Optical`), indexing all newly merged Dec 30–31 meshes (`LandedDesk #514`, `TariffPulse #514`, `ReproWeb Agent #513`, `ClearPort #501`, `TariffBridge #502`, `FieldSense #500`, `SymbioMesh`, `VeriMesh`, `Taught Elsewhere`, `AblePath #520`, `MathLab 12 #519`, `SubShield Desk #516`) alongside 10 one-click live compare pills and proportional Category Distribution Histogram Bars.
 - **Dual-Row Weighted 11-Check Visual Diff Strip & `Copy Diff (.md)`.** Side-by-side peer comparisons render stacked proportional 11-check heatmap strips (`width` proportional to check weight, divergent checks outlined in crisp ink) plus `comparisonToMarkdown()` 1-click export.
 - **Interactive `<beacongrid-passport>` Shadow DOM Preview.** Test the 2-line drop-in Web Component live right on the `agentify-dom` tab with real Web Crypto ECDSA P-256 + BYOK zero-proxy hygiene checks.
