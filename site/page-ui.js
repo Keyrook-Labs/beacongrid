@@ -1230,13 +1230,13 @@ export class BeaconUI {
         h("a", { class: "share-link mono", href: permalink, title: "Permalink: opens BeaconGrid's verifier and probes this site" }, permalink.replace(/^https?:\/\//, "")),
         status,
       ),
-      BeaconUI.specIntegrity(p.integrity),
+      BeaconUI.specIntegrity(p.integrity, p.interop),
       meshSlot,
       embedSlot,
     );
   }
 
-  static specIntegrity(integrity) {
+  static specIntegrity(integrity, interop = null) {
     const ready = integrity?.networkReadable;
     const duplicate = integrity?.duplicateAgents || [];
     const invalid = integrity?.invalidToolRefs.length || 0;
@@ -1248,6 +1248,19 @@ export class BeaconUI {
       [421, "Tool refs", ready && !invalid, `${invalid} invalid tool ${invalid === 1 ? "reference" : "references"}.`],
       [487, "Delegated reachability", integrity?.frontManValid && !label && !allow, `${label} origins lack labels · ${allow} origins are outside the closed allowlist.`],
     ];
+    const interopBadge = interop?.a2a && interop?.nanda
+      ? h("span", {
+          class: "badge ok",
+          title: `Live .well-known/agent-card.json (A2A, ${interop.a2aSkills || 0} skills) + .well-known/agentfacts.json (NANDA) verified`,
+          "aria-label": "A2A and NANDA discovery verified",
+        }, `A2A + NANDA (${interop.a2aSkills || 0})`)
+      : interop?.brokenDeclared?.length
+        ? h("span", {
+            class: "badge tier-partial",
+            title: `manifest.nanda declares missing/invalid discovery path(s): ${interop.brokenDeclared.join(", ")}`,
+            "aria-label": "Declared NANDA or A2A discovery link missing",
+          }, "NANDA 404")
+        : null;
     return h("section", { class: "mesh-integrity", "aria-label": "Spec Integrity" },
       h("h3", {}, "Spec Integrity"),
       ...checks.map(([pr, name, ok, detail]) => {
@@ -1255,6 +1268,7 @@ export class BeaconUI {
         const status = checked ? ok ? "Pass" : "Fail" : "Unchecked";
         return h("span", { class: `badge ${checked ? ok ? "ok" : "bad" : "muted"}`, title: `PR #${pr} · ${checked ? ok ? "Pass" : detail : "Could not check this rule."}`, "aria-label": `${name}, PR #${pr}, ${status}` }, name);
       }),
+      interopBadge,
     );
   }
 
